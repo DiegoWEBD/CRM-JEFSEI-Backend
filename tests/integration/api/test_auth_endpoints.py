@@ -53,3 +53,25 @@ class TestAuthEndpoints:
         })
 
         assert response.status_code in [200, 401]
+
+    def test_me_devuelve_roles_y_permisos_frescos_desde_bd(self, client, usuario_autenticado):
+        response = client.get("/auth/me")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["rut"] == usuario_autenticado.rut
+        assert data["nombre"] == usuario_autenticado.nombre
+        assert data["roles"] == [{"codigo": "ADMIN", "nombre": "Administrador"}]
+        assert "ADMINISTRAR_ROLES" in data["permisos"]
+        assert "VER_ALERTAS" in data["permisos"]
+        assert data["permisos"] == sorted(data["permisos"])
+
+    def test_me_sin_autenticacion_responde_401(self, client):
+        # Sin el override de get_current_user corre la dependencia real:
+        # sin cookie de token no hay sesión.
+        from app.presentacion.api.auth.dependencias.get_current_user import get_current_user
+        app.dependency_overrides.pop(get_current_user, None)
+
+        response = client.get("/auth/me")
+
+        assert response.status_code == 401

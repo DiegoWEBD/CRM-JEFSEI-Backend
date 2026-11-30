@@ -37,17 +37,18 @@ class JwtAuthenticationService(AuthenticationService):
 
     @staticmethod
     def _claims_de_usuario(usuario: Usuario) -> dict[str, Any]:
-        """Claims de identidad compartidos por login y refresh."""
+        """Claims de identidad compartidos por login y refresh.
+
+        Los permisos NO viajan en el JWT: la lista es O(100+) y su peso en
+        las cookies de rotación de tokens disparaba los 502 de nginx
+        (proxy_buffer_size). El frontend los obtiene de GET /auth/me,
+        frescos desde la base de datos.
+        """
         return {
             "rut": usuario.rut,
             "nombre": usuario.nombre,
             "codigo_roles": [rol.codigo for rol in usuario.roles],
             "nombre_roles": [rol.nombre for rol in usuario.roles],
-            "codigo_permisos": list(set(
-                permiso.codigo
-                for rol in usuario.roles
-                for permiso in rol.permisos
-            )),
         }
 
     def crear_access_token(self, usuario: Usuario, sid: str | None = None) -> str:

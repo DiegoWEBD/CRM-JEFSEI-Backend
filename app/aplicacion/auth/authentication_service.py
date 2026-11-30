@@ -25,8 +25,10 @@ class AuthenticationService(ABC):
         """Firma el access token (JWT) a partir del usuario.
 
         Es el único punto donde se arman los claims de identidad
-        (rut, nombre, codigo_roles, nombre_roles, codigo_permisos):
-        login y refresh pasan por acá, así que siempre emiten los mismos.
+        (rut, nombre, codigo_roles, nombre_roles): login y refresh pasan
+        por acá, así que siempre emiten los mismos. Los permisos no viajan
+        en el JWT (son O(100+) y su peso disparaba los 502 de nginx):
+        el frontend los obtiene de GET /auth/me.
         """
         pass
 

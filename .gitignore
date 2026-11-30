@@ -26,3 +26,7 @@ env/
 Thumbs.db
 
 *.sql
+
+# Herramientas locales de verificación (nunca al repo: contienen
+# credenciales de desarrollo para el login del checklist)
+scripts/
