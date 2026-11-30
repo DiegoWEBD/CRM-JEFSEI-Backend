@@ -1,8 +1,10 @@
+import re
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status, Request
 
 from app.aplicacion.auth.authentication_service import AuthenticationService
+from app.dominio.exceptions.cambio_password_requerido import CambioPasswordRequeridoException
 from app.dominio.usuario.repositorio_usuarios import RepositorioUsuarios
 from app.dominio.usuario.usuario import Usuario
 from app.infraestructura.auth.jwt_authentication_service import JwtAuthenticationService
@@ -12,6 +14,24 @@ from app.presentacion.api.usuario.deps import get_repositorio_usuarios
 
 def get_authentication_service() -> AuthenticationService:
     return JwtAuthenticationService(RepositorioSesionesPostgres())
+
+
+# Rutas permitidas mientras el usuario tenga un cambio de contraseña pendiente
+# (flag marcada o contraseña vencida). Solo lo indispensable para cambiar la
+# contraseña y cerrar la sesión: todo lo demás queda bloqueado.
+_RUTA_PASSWORD_PROPIA = re.compile(r'^/usuarios/[^/]+/password$')
+_RUTAS_PERMITIDAS_CAMBIO_PENDIENTE = (
+    '/auth/me',
+    '/auth/logout',
+    '/auth/logout-all',
+)
+
+
+def _puede_operar_con_cambio_pendiente(path: str) -> bool:
+    return (
+        path in _RUTAS_PERMITIDAS_CAMBIO_PENDIENTE
+        or bool(_RUTA_PASSWORD_PROPIA.match(path))
+    )
 
 
 def get_current_user(
@@ -83,6 +103,16 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario eliminado"
+        )
+
+    # Cambio de contraseña pendiente (flag forzada o contraseña vencida): el
+    # usuario no puede ejecutar ninguna acción hasta que la cambie. Solo se
+    # permiten las rutas para cambiar la contraseña y cerrar la sesión.
+    if usuario.requiere_cambio_password and not _puede_operar_con_cambio_pendiente(
+        request.url.path
+    ):
+        raise CambioPasswordRequeridoException(
+            'Debes cambiar tu contraseña para poder continuar'
         )
 
     # Expone la identidad en request.state para que el middleware de auditoría

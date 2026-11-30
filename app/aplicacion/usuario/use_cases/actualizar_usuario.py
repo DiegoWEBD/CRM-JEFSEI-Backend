@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from app.aplicacion.auth.authentication_service import AuthenticationService
@@ -49,8 +50,14 @@ class ActualizarUsuarioUseCase:
             # fuera de la capa HTTP. Vacío/None mantiene la contraseña actual.
             validar_fortaleza_password(password)
             password_hash = self.authentication_service.hash_password(password)
+            # Contraseña temporal seteada por un administrador: el usuario debe
+            # cambiarla en su próximo uso y se reinicia el reloj de vigencia.
+            fecha_cambio_password = datetime.now(tz=timezone.utc)
+            cambio_password_obligatorio = True
         else:
             password_hash = existente.password_hash
+            fecha_cambio_password = existente.fecha_cambio_password
+            cambio_password_obligatorio = existente.cambio_password_obligatorio
 
         sucursal = Sucursal(id=id_sucursal, nombre='')
         roles = [Rol(codigo=codigo, nombre='') for codigo in codigo_roles]
@@ -67,6 +74,8 @@ class ActualizarUsuarioUseCase:
             habilitado=habilitado,
             eliminado=existente.eliminado,
             porcentaje_comision=porcentaje_comision,
+            fecha_cambio_password=fecha_cambio_password,
+            cambio_password_obligatorio=cambio_password_obligatorio,
         )
 
         if not self.repositorio_usuarios.actualizar(usuario):

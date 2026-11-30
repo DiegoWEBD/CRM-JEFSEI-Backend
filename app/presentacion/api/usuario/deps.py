@@ -4,6 +4,7 @@ from app.aplicacion.usuario.use_cases.actualizar_roles_usuario import Actualizar
 from app.aplicacion.usuario.use_cases.actualizar_usuario import ActualizarUsuarioUseCase
 from app.aplicacion.usuario.use_cases.cambiar_password import CambiarPasswordUseCase
 from app.aplicacion.usuario.use_cases.eliminar_usuario import EliminarUsuarioUseCase
+from app.aplicacion.usuario.use_cases.forzar_cambio_password import ForzarCambioPasswordUseCase
 from app.aplicacion.usuario.use_cases.obtener_usuario import ObtenerUsuarioUseCase
 from app.aplicacion.usuario.use_cases.obtener_usuarios import ObtenerUsuariosUseCase
 from app.aplicacion.usuario.use_cases.registrar_usuario import RegistrarUsuarioUseCase
@@ -58,3 +59,8 @@ def get_actualizar_roles_usuario_use_case():
 def get_eliminar_usuario_use_case():
     repositorio = RepositorioUsuariosPostgres()
     return EliminarUsuarioUseCase(repositorio)
+
+def get_forzar_cambio_password_use_case():
+    repositorio = RepositorioUsuariosPostgres()
+    servicio_auditoria = get_servicio_auditoria()
+    return ForzarCambioPasswordUseCase(repositorio, servicio_auditoria)

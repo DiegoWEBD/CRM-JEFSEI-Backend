@@ -54,7 +54,7 @@ class TestCambiarPasswordUseCase:
         contexto, sesion_id_actual
     ):
         repositorio_mock.buscar.return_value = crear_usuario_mock()
-        repositorio_mock.actualizar_password_hash.return_value = True
+        repositorio_mock.registrar_cambio_password.return_value = True
 
         uc = CambiarPasswordUseCase(
             repositorio_mock, auth_service_mock, servicio_auditoria_mock
@@ -69,7 +69,7 @@ class TestCambiarPasswordUseCase:
 
         assert resultado is True
         auth_service_mock.hash_password.assert_called_once_with(PASSWORD_NUEVA)
-        repositorio_mock.actualizar_password_hash.assert_called_once_with(
+        repositorio_mock.registrar_cambio_password.assert_called_once_with(
             '12345678-9', 'hashed_password_nueva'
         )
         auth_service_mock.revocar_todas_las_sesiones_excepto.assert_called_once_with(
@@ -103,7 +103,7 @@ class TestCambiarPasswordUseCase:
                 contexto=contexto,
             )
 
-        repositorio_mock.actualizar_password_hash.assert_not_called()
+        repositorio_mock.registrar_cambio_password.assert_not_called()
         auth_service_mock.revocar_todas_las_sesiones_excepto.assert_not_called()
         servicio_auditoria_mock.registrar_autenticacion.assert_not_called()
 
@@ -128,7 +128,7 @@ class TestCambiarPasswordUseCase:
                 contexto=contexto,
             )
 
-        repositorio_mock.actualizar_password_hash.assert_not_called()
+        repositorio_mock.registrar_cambio_password.assert_not_called()
         auth_service_mock.revocar_todas_las_sesiones_excepto.assert_not_called()
 
     def test_nueva_debil_es_rechazada(
@@ -151,7 +151,7 @@ class TestCambiarPasswordUseCase:
             )
 
         auth_service_mock.hash_password.assert_not_called()
-        repositorio_mock.actualizar_password_hash.assert_not_called()
+        repositorio_mock.registrar_cambio_password.assert_not_called()
         auth_service_mock.revocar_todas_las_sesiones_excepto.assert_not_called()
 
     def test_usuario_no_existe(
@@ -178,7 +178,7 @@ class TestCambiarPasswordUseCase:
         contexto, sesion_id_actual
     ):
         repositorio_mock.buscar.return_value = crear_usuario_mock()
-        repositorio_mock.actualizar_password_hash.return_value = False
+        repositorio_mock.registrar_cambio_password.return_value = False
 
         uc = CambiarPasswordUseCase(
             repositorio_mock, auth_service_mock, servicio_auditoria_mock
