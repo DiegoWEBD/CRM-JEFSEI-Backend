@@ -20,6 +20,18 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                     U.fecha_registro,
                     U.habilitado, U.eliminado,
                     U.porcentaje_comision,
+                    U.fecha_cambio_password,
+                    U.cambio_password_obligatorio,
+                    (
+                        U.cambio_password_obligatorio
+                        or (
+                            POL.vigencia_dias is not null
+                            and (
+                                U.fecha_cambio_password is null
+                                or U.fecha_cambio_password + make_interval(days => POL.vigencia_dias) <= now()
+                            )
+                        )
+                    ) as requiere_cambio_password,
                     S.id as id_sucursal,
                     S.nombre as nombre_sucursal, 
                     RU.codigo_rol,
@@ -38,6 +50,14 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                     on R.codigo = PR.codigo_rol
                     left join Permiso P
                     on PR.codigo_permiso = P.codigo
+                    left join lateral (
+                        select case CS.vigencia_password_unidad
+                            when 'MESES' then CS.vigencia_password_valor * 30
+                            else CS.vigencia_password_valor
+                        end as vigencia_dias
+                        from ConfiguracionSeguridad CS
+                        where CS.id = 1
+                    ) POL on true
                     where U.rut = %(rut)s
                 '''
                 params = {
@@ -102,6 +122,18 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                     U.fecha_registro,
                     U.habilitado, U.eliminado,
                     U.porcentaje_comision,
+                    U.fecha_cambio_password,
+                    U.cambio_password_obligatorio,
+                    (
+                        U.cambio_password_obligatorio
+                        or (
+                            POL.vigencia_dias is not null
+                            and (
+                                U.fecha_cambio_password is null
+                                or U.fecha_cambio_password + make_interval(days => POL.vigencia_dias) <= now()
+                            )
+                        )
+                    ) as requiere_cambio_password,
                     S.id as id_sucursal,
                     S.nombre as nombre_sucursal, 
                     RU.codigo_rol,
@@ -120,6 +152,14 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                     on R.codigo = PR.codigo_rol
                     left join Permiso P
                     on PR.codigo_permiso = P.codigo
+                    left join lateral (
+                        select case CS.vigencia_password_unidad
+                            when 'MESES' then CS.vigencia_password_valor * 30
+                            else CS.vigencia_password_valor
+                        end as vigencia_dias
+                        from ConfiguracionSeguridad CS
+                        where CS.id = 1
+                    ) POL on true
                     where U.eliminado = false
                 '''
 
@@ -152,8 +192,8 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
         with obtener_conexion() as conn:
             with conn.cursor() as cur:
                 query = '''
-                    insert into Usuario (rut, nombre, correo, telefono, id_sucursal, password_hash, meta_mensual_uf, porcentaje_comision)
-                    values (%(rut)s, %(nombre)s, %(correo)s, %(telefono)s, %(id_sucursal)s, %(password_hash)s, %(meta_mensual_uf)s, %(porcentaje_comision)s)
+                    insert into Usuario (rut, nombre, correo, telefono, id_sucursal, password_hash, fecha_cambio_password, cambio_password_obligatorio, meta_mensual_uf, porcentaje_comision)
+                    values (%(rut)s, %(nombre)s, %(correo)s, %(telefono)s, %(id_sucursal)s, %(password_hash)s, %(fecha_cambio_password)s, %(cambio_password_obligatorio)s, %(meta_mensual_uf)s, %(porcentaje_comision)s)
                 '''
                 params = {
                     'rut': usuario.rut,
@@ -162,6 +202,8 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                     'telefono': usuario.telefono,
                     'id_sucursal': usuario.sucursal.id,
                     'password_hash': usuario.password_hash,
+                    'fecha_cambio_password': usuario.fecha_cambio_password,
+                    'cambio_password_obligatorio': usuario.cambio_password_obligatorio,
                     'meta_mensual_uf': usuario.meta_mensual_uf,
                     'porcentaje_comision': usuario.porcentaje_comision,
                 }
@@ -208,6 +250,8 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                         telefono = %(telefono)s,
                         id_sucursal = %(id_sucursal)s,
                         password_hash = %(password_hash)s,
+                        fecha_cambio_password = %(fecha_cambio_password)s,
+                        cambio_password_obligatorio = %(cambio_password_obligatorio)s,
                         meta_mensual_uf = %(meta_mensual_uf)s,
                         porcentaje_comision = %(porcentaje_comision)s,
                         habilitado = %(habilitado)s
@@ -220,6 +264,8 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                     'telefono': usuario.telefono,
                     'id_sucursal': usuario.sucursal.id if usuario.sucursal else None,
                     'password_hash': usuario.password_hash,
+                    'fecha_cambio_password': usuario.fecha_cambio_password,
+                    'cambio_password_obligatorio': usuario.cambio_password_obligatorio,
                     'meta_mensual_uf': usuario.meta_mensual_uf,
                     'porcentaje_comision': usuario.porcentaje_comision,
                     'habilitado': usuario.habilitado
@@ -244,17 +290,40 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                 cur.execute(query, params)
                 return cur.rowcount > 0
 
-    def actualizar_password_hash(self, rut: str, password_hash: str) -> bool:
+    def registrar_cambio_password(self, rut: str, password_hash: str) -> bool:
+        """Registra el cambio de contraseña del propio usuario.
+
+        Además de guardar el hash: reinicia el reloj de vigencia
+        (fecha_cambio_password) y limpia la flag de cambio obligatorio.
+        """
         with obtener_conexion() as conn:
             with conn.cursor() as cur:
                 query = '''
                     update Usuario
-                    set password_hash = %(password_hash)s
+                    set password_hash = %(password_hash)s,
+                        fecha_cambio_password = current_timestamp,
+                        cambio_password_obligatorio = false
                     where rut = %(rut)s
                 '''
                 params = {
                     'rut': rut,
                     'password_hash': password_hash
+                }
+
+                cur.execute(query, params)
+                return cur.rowcount > 0
+
+    def marcar_cambio_password_obligatorio(self, rut: str, obligatorio: bool) -> bool:
+        with obtener_conexion() as conn:
+            with conn.cursor() as cur:
+                query = '''
+                    update Usuario
+                    set cambio_password_obligatorio = %(obligatorio)s
+                    where rut = %(rut)s
+                '''
+                params = {
+                    'rut': rut,
+                    'obligatorio': obligatorio
                 }
 
                 cur.execute(query, params)
@@ -352,6 +421,18 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                     U.fecha_registro,
                     U.habilitado, U.eliminado,
                     U.porcentaje_comision,
+                    U.fecha_cambio_password,
+                    U.cambio_password_obligatorio,
+                    (
+                        U.cambio_password_obligatorio
+                        or (
+                            POL.vigencia_dias is not null
+                            and (
+                                U.fecha_cambio_password is null
+                                or U.fecha_cambio_password + make_interval(days => POL.vigencia_dias) <= now()
+                            )
+                        )
+                    ) as requiere_cambio_password,
                     S.id as id_sucursal,
                     S.nombre as nombre_sucursal,
                     RU.codigo_rol,
@@ -366,6 +447,14 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                     LEFT JOIN Rol R ON RU.codigo_rol = R.codigo
                     LEFT JOIN PermisoRol PR ON R.codigo = PR.codigo_rol
                     LEFT JOIN Permiso P ON PR.codigo_permiso = P.codigo
+                    LEFT JOIN LATERAL (
+                        SELECT CASE CS.vigencia_password_unidad
+                            WHEN 'MESES' THEN CS.vigencia_password_valor * 30
+                            ELSE CS.vigencia_password_valor
+                        END AS vigencia_dias
+                        FROM ConfiguracionSeguridad CS
+                        WHERE CS.id = 1
+                    ) POL ON TRUE
                     ORDER BY U.nombre
                 ''').format(where_clause=where_clause)
                 page_params = {**params, "tamano_pagina": tamano_pagina, "offset": offset}

@@ -41,7 +41,11 @@ class RepositorioUsuarios(ABC):
         pass
 
     @abstractmethod
-    def actualizar_password_hash(self, rut: str, password_hash: str) -> bool:
+    def registrar_cambio_password(self, rut: str, password_hash: str) -> bool:
+        pass
+
+    @abstractmethod
+    def marcar_cambio_password_obligatorio(self, rut: str, obligatorio: bool) -> bool:
         pass
 
     @abstractmethod

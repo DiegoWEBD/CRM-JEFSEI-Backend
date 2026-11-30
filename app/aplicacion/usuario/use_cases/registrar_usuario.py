@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from app.aplicacion.auth.authentication_service import AuthenticationService
 from app.dominio.exceptions.conflicto_en_accion_exception import ConflictoEnAccionException
 from app.dominio.exceptions.recurso_ya_existe import RecursoYaExisteException
@@ -44,7 +46,7 @@ class RegistrarUsuarioUseCase:
             raise RecursoYaExisteException("El teléfono ya está en uso")
         
         password_hash = self.authentication_service.hash_password(password)
-        
+
         sucursal = Sucursal(id=id_sucursal, nombre='')
         roles = [Rol(codigo=codigo, nombre='') for codigo in codigo_roles]
 
@@ -60,6 +62,10 @@ class RegistrarUsuarioUseCase:
             habilitado=True,
             eliminado=False,
             porcentaje_comision=porcentaje_comision,
+            fecha_cambio_password=datetime.now(tz=timezone.utc),
+            # Contraseña temporal seteada por el administrador: el usuario debe
+            # cambiarla en su primer inicio de sesión.
+            cambio_password_obligatorio=True,
         )
 
         return self.repositorio_usuarios.registrar(nuevo_usuario)

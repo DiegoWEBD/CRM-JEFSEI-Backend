@@ -62,7 +62,7 @@ class CambiarPasswordUseCase:
 
         password_hash = self.authentication_service.hash_password(password_nueva)
 
-        if not self.repositorio_usuarios.actualizar_password_hash(rut, password_hash):
+        if not self.repositorio_usuarios.registrar_cambio_password(rut, password_hash):
             return False
 
         self.authentication_service.revocar_todas_las_sesiones_excepto(

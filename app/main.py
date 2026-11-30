@@ -8,6 +8,7 @@ from app.core.config import Settings, settings
 from app.core.hub_notificaciones import hub
 from app.core.scheduler import detener_scheduler, iniciar_scheduler
 from app.dominio.auth.exceptions import RefreshTokenInvalidoError, RefreshTokenReusadoError
+from app.dominio.exceptions.cambio_password_requerido import CambioPasswordRequeridoException
 from app.dominio.exceptions.conflicto_en_accion_exception import ConflictoEnAccionException
 from app.dominio.exceptions.dato_invalido_exception import DatoInvalidoException
 from app.dominio.exceptions.recurso_no_encontrado import RecursoNoEncontradoException
@@ -26,6 +27,7 @@ from app.presentacion.api.comuna import comuna_router
 from app.presentacion.api.company_seguros import company_seguros_router
 from app.presentacion.api.comunicado_gerencia import comunicado_gerencia_router
 from app.presentacion.api.configuracion_condominio import configuracion_condominio_router
+from app.presentacion.api.configuracion_seguridad import configuracion_seguridad_router
 from app.presentacion.api.contacto import contacto_router
 from app.presentacion.api.cuota import cuota_router
 from app.presentacion.api.etapa_proceso_comercial import etapa_proceso_comercial_router
@@ -127,6 +129,23 @@ def _crear_app(config: Settings) -> FastAPI:
         return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content={'detail': str(exc)},
+        )
+
+
+    @app.exception_handler(CambioPasswordRequeridoException)
+    async def cambio_password_requerido_handler(
+        _: Request,
+        exc: CambioPasswordRequeridoException,
+    ):
+        # El `codigo` permite que el frontend distinga este 403 (cambio de
+        # contraseña pendiente) de una denegación de permisos y muestre el
+        # formulario de cambio forzado.
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={
+                'detail': str(exc),
+                'codigo': 'CAMBIO_PASSWORD_REQUERIDO',
+            },
         )
 
 
@@ -364,6 +383,13 @@ def _crear_app(config: Settings) -> FastAPI:
 
     app.include_router(
         router=configuracion_condominio_router.router,
+        dependencies=[
+            Depends(get_current_user)
+        ]
+    )
+
+    app.include_router(
+        router=configuracion_seguridad_router.router,
         dependencies=[
             Depends(get_current_user)
         ]

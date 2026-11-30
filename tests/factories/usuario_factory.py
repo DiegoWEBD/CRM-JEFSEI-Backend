@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from app.dominio.usuario.usuario import Usuario
 from app.dominio.rol.rol import Rol
 from app.dominio.permiso.permiso import Permiso
@@ -41,6 +43,9 @@ def crear_usuario_mock(
     roles: list[Rol] | None = None,
     password_hash: str = "$2b$12$LJ3m4ys1Lz0Qf5T8VqYqyOJXHq5T8VqYqyOJXHq5T8VqYqyOJXHq",
     porcentaje_comision: float | None = 0.05,
+    fecha_cambio_password: datetime | None = None,
+    cambio_password_obligatorio: bool = False,
+    requiere_cambio_password: bool = False,
 ) -> Usuario:
     if sucursal is None:
         sucursal = crear_sucursal_mock()
@@ -58,6 +63,9 @@ def crear_usuario_mock(
         roles=roles,
         password_hash=password_hash,
         porcentaje_comision=porcentaje_comision,
+        fecha_cambio_password=fecha_cambio_password,
+        cambio_password_obligatorio=cambio_password_obligatorio,
+        requiere_cambio_password=requiere_cambio_password,
     )
 
 
@@ -72,6 +80,7 @@ def crear_usuario_admin_mock(**kwargs) -> Usuario:
         crear_permiso_mock(codigo="REGISTRAR_USUARIOS", descripcion="Registrar usuarios"),
         crear_permiso_mock(codigo="ADMINISTRAR_USUARIOS", descripcion="Administrar usuarios"),
         crear_permiso_mock(codigo="ADMINISTRAR_ROLES", descripcion="Administrar roles y permisos"),
+        crear_permiso_mock(codigo="ADMINISTRAR_POLITICA_PASSWORD", descripcion="Administrar política de contraseñas"),
         crear_permiso_mock(codigo="VER_METRICAS_GERENCIA", descripcion="Ver métricas gerencia"),
         crear_permiso_mock(codigo="VER_METRICAS_EJECUTIVO", descripcion="Ver métricas ejecutivo"),
         crear_permiso_mock(codigo="VER_ALERTAS", descripcion="Ver alertas y notificaciones"),

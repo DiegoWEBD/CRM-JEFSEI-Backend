@@ -16,6 +16,13 @@ class UsuarioJsonAdapter:
             meta_mensual_uf=usuario.meta_mensual_uf,
             roles=[RolJson(codigo=rol.codigo, nombre=rol.nombre) for rol in usuario.roles],
             fecha_registro=usuario.fecha_registro.isoformat(),
+            fecha_cambio_password=(
+                usuario.fecha_cambio_password.isoformat()
+                if usuario.fecha_cambio_password
+                else None
+            ),
+            cambio_password_obligatorio=usuario.cambio_password_obligatorio,
+            requiere_cambio_password=usuario.requiere_cambio_password,
             eliminado=usuario.eliminado,
             habilitado=usuario.habilitado,
             porcentaje_comision=usuario.porcentaje_comision,

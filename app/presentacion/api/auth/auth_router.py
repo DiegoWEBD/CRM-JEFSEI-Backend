@@ -95,6 +95,7 @@ def me(usuario: Usuario = Depends(get_current_user)):
             for rol in usuario.roles
             for permiso in rol.permisos
         }),
+        requiere_cambio_password=usuario.requiere_cambio_password,
     )
 
 

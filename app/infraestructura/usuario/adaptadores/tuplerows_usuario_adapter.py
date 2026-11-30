@@ -28,6 +28,9 @@ class TupleRowsUsuarioAdapter:
         habilitado=self.rows[0]['habilitado']
         eliminado=self.rows[0]['eliminado']
         porcentaje_comision=self.rows[0]['porcentaje_comision']
+        fecha_cambio_password=self.rows[0].get('fecha_cambio_password')
+        cambio_password_obligatorio=self.rows[0].get('cambio_password_obligatorio', False)
+        requiere_cambio_password=self.rows[0].get('requiere_cambio_password', False)
 
         sucursal = Sucursal(
             id=id_sucursal, 
@@ -75,4 +78,7 @@ class TupleRowsUsuarioAdapter:
             habilitado=habilitado,
             eliminado=eliminado,
             porcentaje_comision=porcentaje_comision,
+            fecha_cambio_password=fecha_cambio_password,
+            cambio_password_obligatorio=cambio_password_obligatorio,
+            requiere_cambio_password=requiere_cambio_password,
         )

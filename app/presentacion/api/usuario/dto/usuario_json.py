@@ -10,6 +10,9 @@ class UsuarioJson(BaseModel):
     telefono: str | None = None
     sucursal: str
     fecha_registro: str
+    fecha_cambio_password: str | None = None
+    cambio_password_obligatorio: bool = False
+    requiere_cambio_password: bool = False
     habilitado: bool
     eliminado: bool
     meta_mensual_uf: int | None

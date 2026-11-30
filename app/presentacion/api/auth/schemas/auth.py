@@ -49,3 +49,7 @@ class SesionUsuarioResponse(BaseModel):
     nombre: str
     roles: list[RolJson]
     permisos: list[str]
+    # Rotación de contraseñas: true cuando el usuario tiene el cambio de
+    # contraseña pendiente (flag forzada o contraseña vencida). El frontend
+    # lo usa para obligar el cambio antes de dejarlo operar.
+    requiere_cambio_password: bool = False

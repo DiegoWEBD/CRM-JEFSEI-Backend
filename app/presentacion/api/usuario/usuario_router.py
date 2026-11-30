@@ -8,6 +8,7 @@ from app.aplicacion.usuario.use_cases.actualizar_roles_usuario import Actualizar
 from app.aplicacion.usuario.use_cases.actualizar_usuario import ActualizarUsuarioUseCase
 from app.aplicacion.usuario.use_cases.cambiar_password import CambiarPasswordUseCase
 from app.aplicacion.usuario.use_cases.eliminar_usuario import EliminarUsuarioUseCase
+from app.aplicacion.usuario.use_cases.forzar_cambio_password import ForzarCambioPasswordUseCase
 from app.aplicacion.usuario.use_cases.obtener_usuario import ObtenerUsuarioUseCase
 from app.aplicacion.usuario.use_cases.obtener_usuarios import ObtenerUsuariosUseCase
 from app.aplicacion.usuario.use_cases.registrar_usuario import RegistrarUsuarioUseCase
@@ -19,11 +20,12 @@ from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_
 from app.presentacion.api.dto.deps import get_paginacion_params
 from app.presentacion.api.dto.paginacion_params import PaginacionParams
 from app.presentacion.api.recordatorio.dependencias.deps import get_obtener_proximo_contacto_use_case
-from app.presentacion.api.usuario.deps import get_actualizar_perfil_use_case, get_actualizar_roles_usuario_use_case, get_actualizar_usuario_use_case, get_cambiar_password_use_case, get_eliminar_usuario_use_case, get_obtener_usuario_use_case, get_obtener_usuarios_use_case, get_registrar_usuario_use_case
+from app.presentacion.api.usuario.deps import get_actualizar_perfil_use_case, get_actualizar_roles_usuario_use_case, get_actualizar_usuario_use_case, get_cambiar_password_use_case, get_eliminar_usuario_use_case, get_forzar_cambio_password_use_case, get_obtener_usuario_use_case, get_obtener_usuarios_use_case, get_registrar_usuario_use_case
 from app.presentacion.api.usuario.dto.actualizar_perfil_request import ActualizarPerfilRequest
 from app.presentacion.api.usuario.dto.actualizar_roles_usuario_request import ActualizarRolesUsuarioRequest
 from app.presentacion.api.usuario.dto.actualizar_usuario_request import ActualizarUsuarioRequest
 from app.presentacion.api.usuario.dto.cambiar_password_request import CambiarPasswordRequest
+from app.presentacion.api.usuario.dto.forzar_cambio_password_request import ForzarCambioPasswordRequest
 from app.presentacion.api.usuario.dto.registrar_usuario_request import RegistrarUsuarioRequest
 
 router = APIRouter(prefix='/usuarios', tags=['Usuarios'])
@@ -207,6 +209,36 @@ def cambiar_password(
 
     return {
         'message': 'Contraseña actualizada correctamente'
+    }
+
+
+@router.post('/{rut}/forzar-cambio-password', status_code=status.HTTP_200_OK)
+def forzar_cambio_password(
+    rut: str,
+    request: ForzarCambioPasswordRequest,
+    http_request: Request,
+    usuario: Usuario = Depends(permisos_requeridos('ADMINISTRAR_POLITICA_PASSWORD')),
+    use_case: ForzarCambioPasswordUseCase = Depends(get_forzar_cambio_password_use_case)
+):
+    actualizado = use_case.ejecutar(
+        rut=rut,
+        obligatorio=request.obligatorio,
+        usuario_ejecutor=usuario,
+        contexto=construir_contexto_peticion(http_request),
+    )
+
+    if not actualizado:
+        raise HTTPException(
+            status_code=400,
+            detail='Error al actualizar la obligación de cambio de contraseña'
+        )
+
+    return {
+        'message': (
+            'Se forzó el cambio de contraseña del usuario'
+            if request.obligatorio
+            else 'Se quitó la obligación de cambio de contraseña'
+        )
     }
 
 
