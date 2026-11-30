@@ -12,9 +12,11 @@ from app.presentacion.api.auth.dependencias.rate_limiter import rate_limit_login
 from app.presentacion.api.auth.dependencias.get_cerrar_sesion_use_case import get_cerrar_sesion_use_case
 from app.presentacion.api.auth.dependencias.get_cerrar_todas_las_sesiones_use_case import get_cerrar_todas_las_sesiones_use_case
 from app.infraestructura.usuario.adaptadores.usuario_json_adapter import UsuarioJsonAdapter
+from app.presentacion.api.rol.dto.rol_json import RolJson
 from app.presentacion.api.auditoria.lib.construir_contexto_peticion import construir_contexto_peticion
 from app.presentacion.api.auth.schemas.auth import (
     IniciarSesionRequest,
+    SesionUsuarioResponse,
     TokenResponse,
     RefreshRequest,
     RefreshResponse,
@@ -74,6 +76,25 @@ def refresh(
         refresh_token=response.refresh_token,
         token_type=response.token_type,
         expire_minutes=response.expire_minutes,
+    )
+
+
+@router.get('/me', response_model=SesionUsuarioResponse, status_code=status.HTTP_200_OK)
+def me(usuario: Usuario = Depends(get_current_user)):
+    """Sesión actual con roles y permisos frescos desde la base de datos.
+
+    Los permisos no viajan en el JWT (ver `_claims_de_usuario`): el frontend
+    los consulta aquí para el renderizado condicional por permisos.
+    """
+    return SesionUsuarioResponse(
+        rut=usuario.rut,
+        nombre=usuario.nombre,
+        roles=[RolJson(codigo=rol.codigo, nombre=rol.nombre) for rol in usuario.roles],
+        permisos=sorted({
+            permiso.codigo
+            for rol in usuario.roles
+            for permiso in rol.permisos
+        }),
     )
 
 

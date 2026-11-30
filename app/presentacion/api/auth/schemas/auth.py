@@ -2,6 +2,7 @@ import re
 
 from pydantic import BaseModel, field_validator
 
+from app.presentacion.api.rol.dto.rol_json import RolJson
 from app.presentacion.api.usuario.dto.usuario_json import UsuarioJson
 
 
@@ -35,3 +36,16 @@ class RefreshResponse(BaseModel):
     refresh_token: str
     token_type: str
     expire_minutes: int
+
+
+class SesionUsuarioResponse(BaseModel):
+    """Sesión del usuario autenticado con roles y permisos frescos desde BD.
+
+    Los permisos no viajan en el JWT (la lista es O(100+) y su peso en las
+    cookies de rotación disparaba los 502 de nginx por proxy_buffer_size):
+    el frontend los obtiene de aquí para el renderizado condicional.
+    """
+    rut: str
+    nombre: str
+    roles: list[RolJson]
+    permisos: list[str]
