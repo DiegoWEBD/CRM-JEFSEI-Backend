@@ -221,7 +221,7 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                         'codigo_rol': rol.codigo
                     }
 
-                cur.execute(query, params)
+                    cur.execute(query, params)
 
                 return True
 

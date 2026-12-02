@@ -43,12 +43,18 @@ class JwtAuthenticationService(AuthenticationService):
         las cookies de rotación de tokens disparaba los 502 de nginx
         (proxy_buffer_size). El frontend los obtiene de GET /auth/me,
         frescos desde la base de datos.
+
+        El flag de cambio de contraseña SÍ viaja: es un booleano y permite
+        que el frontend detecte el cambio obligatorio sin ir al backend
+        (frescura de a lo más la vida del access token). La fuente de
+        verdad sigue siendo la base de datos, que es la que usa el gate.
         """
         return {
             "rut": usuario.rut,
             "nombre": usuario.nombre,
             "codigo_roles": [rol.codigo for rol in usuario.roles],
             "nombre_roles": [rol.nombre for rol in usuario.roles],
+            "requiere_cambio_password": usuario.requiere_cambio_password,
         }
 
     def crear_access_token(self, usuario: Usuario, sid: str | None = None) -> str:

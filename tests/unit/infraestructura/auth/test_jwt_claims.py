@@ -42,3 +42,19 @@ class TestJwtClaims:
         assert payload['codigo_roles'] == ['ADMIN']
         # nombre_roles se queda en el token: lo usa el header en SSR.
         assert payload['nombre_roles'] == ['Administrador']
+
+    def test_access_token_incluye_el_flag_de_cambio_password(self):
+        # El flag viaja como claim (un booleano no pesa) para que el frontend
+        # detecte el cambio obligatorio sin ir al backend. La fuente de verdad
+        # sigue siendo la BD, que es la que usa el gate.
+        service = JwtAuthenticationService()
+        usuario = crear_usuario_admin_mock(requiere_cambio_password=True)
+
+        token = service.crear_access_token(usuario)
+
+        payload = pyjwt.decode(
+            token,
+            settings.ACCESS_TOKEN_SECRET_KEY,
+            algorithms=[settings.ACCESS_TOKEN_ALGORITHM],
+        )
+        assert payload['requiere_cambio_password'] is True
