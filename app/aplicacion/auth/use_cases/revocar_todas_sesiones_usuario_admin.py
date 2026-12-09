@@ -1,5 +1,6 @@
 from app.aplicacion.auditoria.dtos.contexto_peticion import ContextoPeticion
 from app.aplicacion.auditoria.servicio_auditoria import ServicioAuditoria
+from app.core.hub_notificaciones import EVENTO_SESION_REVOCADA, hub
 from app.dominio.auth.repositorio_sesiones import RepositorioSesiones
 
 
@@ -23,6 +24,8 @@ class RevocarTodasSesionesUsuarioAdminUseCase:
         self.repositorio.revocar_sesiones_usuario(
             rut_usuario, motivo='revocacion_admin'
         )
+        # L-01 (3.5): avisar a los WebSocket del usuario para que cierren.
+        hub.publicar_desde_hilo([rut_usuario], {'evento': EVENTO_SESION_REVOCADA})
 
         self.servicio_auditoria.registrar_autenticacion(
             evento='REVOCAR_TODAS_SESIONES',

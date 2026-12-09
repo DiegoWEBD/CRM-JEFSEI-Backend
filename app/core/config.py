@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 5
 
     # Refresh token
-    REFRESH_TOKEN_EXPIRE_DIAS: int = 30
+    REFRESH_TOKEN_EXPIRE_DIAS: int = 7
     REFRESH_TOKEN_REUSE_GRACE_SEGUNDOS: int = 30
 
     DATABASE_HOST: str = "localhost"
@@ -59,6 +59,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 'ACCESS_TOKEN_SECRET_KEY no puede usar el valor de prueba conocido '
                 "'test-secret-key-for-ci'; genere uno con: openssl rand -base64 48"
+            )
+        # HMAC-SHA256 usa la cadena como clave (UTF-8): exigir al menos 32 bytes
+        # de material de clave (256 bits) para que la firma no sea forzable.
+        if len(secreto.encode('utf-8')) < 32:
+            raise ValueError(
+                'ACCESS_TOKEN_SECRET_KEY debe tener al menos 32 bytes de entropía; '
+                'genere una con: openssl rand -base64 48'
             )
         return secreto
 

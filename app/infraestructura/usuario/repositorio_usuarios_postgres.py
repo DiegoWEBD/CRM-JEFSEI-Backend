@@ -329,6 +329,40 @@ class RepositorioUsuariosPostgres(RepositorioUsuarios):
                 cur.execute(query, params)
                 return cur.rowcount > 0
 
+    def restablecer_password_temporal(self, rut: str, password_hash: str) -> bool:
+        with obtener_conexion() as conn:
+            with conn.cursor() as cur:
+                query = '''
+                    update Usuario
+                    set password_hash = %(password_hash)s,
+                        fecha_cambio_password = current_timestamp,
+                        cambio_password_obligatorio = true
+                    where rut = %(rut)s
+                '''
+                params = {
+                    'rut': rut,
+                    'password_hash': password_hash
+                }
+
+                cur.execute(query, params)
+                return cur.rowcount > 0
+
+    def marcar_habilitado(self, rut: str, habilitado: bool) -> bool:
+        with obtener_conexion() as conn:
+            with conn.cursor() as cur:
+                query = '''
+                    update Usuario
+                    set habilitado = %(habilitado)s
+                    where rut = %(rut)s
+                '''
+                params = {
+                    'rut': rut,
+                    'habilitado': habilitado
+                }
+
+                cur.execute(query, params)
+                return cur.rowcount > 0
+
     def asignar_roles(self, rut: str, codigo_roles: list[str]) -> bool:
         with obtener_conexion() as conn:
             with conn.cursor() as cur:

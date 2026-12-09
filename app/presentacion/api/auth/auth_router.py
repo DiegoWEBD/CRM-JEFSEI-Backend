@@ -8,7 +8,11 @@ from app.infraestructura.auth.jwt_authentication_service import JwtAuthenticatio
 from app.infraestructura.auth.repositorio_sesiones_postgres import RepositorioSesionesPostgres
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
 from app.presentacion.api.auth.dependencias.get_current_user import get_current_user
-from app.presentacion.api.auth.dependencias.rate_limiter import rate_limit_login
+from app.presentacion.api.auth.dependencias.rate_limiter import (
+    rate_limit_login,
+    registrar_exito_login,
+    registrar_fallo_login,
+)
 from app.presentacion.api.auth.dependencias.get_cerrar_sesion_use_case import get_cerrar_sesion_use_case
 from app.presentacion.api.auth.dependencias.get_cerrar_todas_las_sesiones_use_case import get_cerrar_todas_las_sesiones_use_case
 from app.infraestructura.usuario.adaptadores.usuario_json_adapter import UsuarioJsonAdapter
@@ -49,11 +53,13 @@ def login(
     )
 
     if not response:
+        registrar_fallo_login(payload.rut)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Credenciales inválidas"
         )
 
+    registrar_exito_login(payload.rut)
     return TokenResponse(
         access_token=response.access_token,
         refresh_token=response.refresh_token,
@@ -147,7 +153,7 @@ def crear_ticket_websocket(
     """
     sid = getattr(http_request.state, 'sid', None)
     auth_service = JwtAuthenticationService(RepositorioSesionesPostgres())
-    ticket = auth_service.crear_ticket_websocket(usuario.rut, sid or '')
+    ticket = auth_service.crear_ticket_websocket(usuario.rut, sid)
 
     return {
         'ticket': ticket,

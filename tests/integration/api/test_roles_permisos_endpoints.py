@@ -18,6 +18,7 @@ from app.presentacion.api.rol.deps import (
 )
 from app.presentacion.api.usuario.deps import get_actualizar_roles_usuario_use_case
 from tests.factories.usuario_factory import (
+    PASSWORD_PRUEBA,
     crear_permiso_mock,
     crear_rol_mock,
     crear_usuario_mock,
@@ -169,7 +170,10 @@ class TestActualizarRolesUsuario:
     def test_actualizar_roles_exitoso(self, client_con_roles, uc_actualizar_roles_usuario):
         response = client_con_roles.put(
             '/usuarios/12345678-9/roles',
-            json={'codigo_roles': ['GERENTE_GENERAL', 'EJECUTIVO_COMERCIAL']},
+            json={
+                'codigo_roles': ['GERENTE_GENERAL', 'EJECUTIVO_COMERCIAL'],
+                'contrasena_reautenticacion': PASSWORD_PRUEBA,
+            },
         )
 
         assert response.status_code == 200
@@ -186,7 +190,10 @@ class TestActualizarRolesUsuario:
 
         response = client_con_roles.put(
             '/usuarios/12345678-9/roles',
-            json={'codigo_roles': ['GERENTE_GENERAL']},
+            json={
+                'codigo_roles': ['GERENTE_GENERAL'],
+                'contrasena_reautenticacion': PASSWORD_PRUEBA,
+            },
         )
 
         assert response.status_code == 400

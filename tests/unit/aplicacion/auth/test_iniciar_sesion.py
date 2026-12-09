@@ -144,6 +144,31 @@ class TestIniciarSesionUseCase:
 
         assert resultado is None
 
+    def test_login_usuario_inexistente_verifica_igual_el_password(
+        self, use_case, repositorio_mock, auth_service_mock
+    ):
+        """CWE-204: se verifica siempre (contra un hash ficticio) para no
+        filtrar la existencia de la cuenta por diferencia de tiempos."""
+        repositorio_mock.buscar.return_value = None
+
+        use_case.execute(
+            rut="99999999-9", password="password123", contexto=crear_contexto_peticion_mock()
+        )
+
+        auth_service_mock.verificar_password.assert_called_once()
+
+    def test_login_deshabilitado_verifica_igual_el_password(
+        self, use_case, repositorio_mock, auth_service_mock
+    ):
+        usuario = crear_usuario_mock(habilitado=False)
+        repositorio_mock.buscar.return_value = usuario
+
+        use_case.execute(
+            rut="12345678-9", password="password123", contexto=crear_contexto_peticion_mock()
+        )
+
+        auth_service_mock.verificar_password.assert_called_once()
+
     def test_login_genera_sesion_con_permisos(self, use_case, repositorio_mock, auth_service_mock):
         permisos = [
             crear_permiso_mock(codigo="VER_USUARIOS"),

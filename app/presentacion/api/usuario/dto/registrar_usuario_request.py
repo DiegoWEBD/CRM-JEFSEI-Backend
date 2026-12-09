@@ -1,26 +1,29 @@
 import re
 
-from pydantic import BaseModel, field_validator
-
-from app.dominio.usuario.validar_password import validar_fortaleza_password
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class RegistrarUsuarioRequest(BaseModel):
+    """Datos básicos para el alta de usuario.
+
+    Decisión D-B: no incluye roles. Se asignan en un paso posterior con
+    USUARIO_ASIGNAR_ROLES. La contraseña temporal la genera el sistema
+    (decisión D-C) y se devuelve una sola vez en la respuesta.
+
+    `extra='forbid'` hace que un campo prohibido (password, codigo_roles,
+    habilitado) llegue como error de validación en lugar de ignorarse en
+    silencio.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
     rut: str
     nombre: str
     correo: str | None
     telefono: str | None
     id_sucursal: int
-    password: str
     meta_mensual_uf: int | None
-    codigo_roles: list[str]
     porcentaje_comision: float | None
-
-    @field_validator('password')
-    @classmethod
-    def validar_password(cls, v: str) -> str:
-        validar_fortaleza_password(v)
-        return v
 
     @field_validator('rut')
     @classmethod

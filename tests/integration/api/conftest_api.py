@@ -78,7 +78,7 @@ def client(usuario_autenticado, mock_repositorio_usuarios, mock_auth_service):
 
     def override_get_registrar_usuario_use_case():
         uc = MagicMock(spec=RegistrarUsuarioUseCase)
-        uc.ejecutar.return_value = True
+        uc.ejecutar.return_value = (True, "ContrasenaTemporal123")
         return uc
 
     def override_get_actualizar_usuario_use_case():

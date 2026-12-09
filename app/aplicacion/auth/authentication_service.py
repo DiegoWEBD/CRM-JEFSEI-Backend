@@ -21,7 +21,7 @@ class AuthenticationService(ABC):
     # ── JWT (bajo nivel) ────────────────────────────────────────
 
     @abstractmethod
-    def crear_access_token(self, usuario: Usuario, sid: str | None = None) -> str:
+    def crear_access_token(self, usuario: Usuario, sid: str) -> str:
         """Firma el access token (JWT) a partir del usuario.
 
         Es el único punto donde se arman los claims de identidad

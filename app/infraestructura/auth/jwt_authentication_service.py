@@ -4,12 +4,13 @@ from typing import Any
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from passlib.context import CryptContext
+import bcrypt
 import jwt
 from jwt.exceptions import PyJWTError as JWTError
 
 from app.aplicacion.auth.authentication_service import AuthenticationService
 from app.core.config import settings
+from app.core.hub_notificaciones import EVENTO_SESION_REVOCADA, hub
 from app.dominio.auth.exceptions import RefreshTokenInvalidoError, RefreshTokenReusadoError
 from app.dominio.auth.repositorio_sesiones import RepositorioSesiones
 from app.dominio.auth.sesion import Sesion
@@ -19,19 +20,24 @@ from app.dominio.usuario.usuario import Usuario
 class JwtAuthenticationService(AuthenticationService):
 
     def __init__(self, repositorio_sesiones: RepositorioSesiones | None = None):
-        self.pwd_context = CryptContext(
-            schemes=["bcrypt"],
-            deprecated="auto"
-        )
         self._sesiones = repositorio_sesiones
 
     # ── Contraseña ──────────────────────────────────────────────
 
     def hash_password(self, password: str) -> str:
-        return self.pwd_context.hash(password)
+        return bcrypt.hashpw(
+            password.encode('utf-8'), bcrypt.gensalt()
+        ).decode('utf-8')
 
     def verificar_password(self, password_texto_plano: str, password_encriptada: str) -> bool:
-        return self.pwd_context.verify(password_texto_plano, password_encriptada)
+        try:
+            return bcrypt.checkpw(
+                password_texto_plano.encode('utf-8'),
+                password_encriptada.encode('utf-8'),
+            )
+        except ValueError:
+            # Hash malformado o contraseña fuera del límite de bcrypt (72 bytes).
+            return False
 
     # ── JWT (bajo nivel) ────────────────────────────────────────
 
@@ -57,10 +63,12 @@ class JwtAuthenticationService(AuthenticationService):
             "requiere_cambio_password": usuario.requiere_cambio_password,
         }
 
-    def crear_access_token(self, usuario: Usuario, sid: str | None = None) -> str:
+    def crear_access_token(self, usuario: Usuario, sid: str) -> str:
+        # L-01: el access token queda ligado a una sesión (sid) y marcado con
+        # `typ: access` para no poder confundirse con un ticket de WebSocket.
         to_encode = self._claims_de_usuario(usuario)
-        if sid is not None:
-            to_encode["sid"] = sid
+        to_encode["sid"] = sid
+        to_encode["typ"] = "access"
         to_encode["jti"] = str(uuid4())
         expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
         to_encode.update({"exp": expire})
@@ -73,13 +81,18 @@ class JwtAuthenticationService(AuthenticationService):
     def crear_ticket_websocket(self, rut: str, sid: str) -> str:
         """Ticket de un solo propósito que autoriza abrir el WebSocket de avisos.
 
-        Incluye ``sid`` para que el handshake pueda validar que la sesión sigue viva.
+        Incluye ``sid`` para que el handshake valide que la sesión sigue viva y
+        ``typ: ws`` para que no pueda usarse como access token (L-01).
         """
+        if not sid:
+            raise ValueError('crear_ticket_websocket requiere el sid de la sesión')
         ahora = datetime.now(timezone.utc)
         payload = {
             'rut': rut,
             'sid': sid,
             'proposito': 'ws',
+            'typ': 'ws',
+            'jti': str(uuid4()),
             'iat': ahora,
             'exp': ahora + timedelta(seconds=settings.CRM_WS_TICKET_TTL_SEGUNDOS),
         }
@@ -206,10 +219,17 @@ class JwtAuthenticationService(AuthenticationService):
         return sesion, nuevo_refresh
 
     def revocar_sesion(self, sesion_id: UUID, motivo: str) -> None:
-        self._requiere_sesiones().revocar_sesion(sesion_id, motivo)
+        sesiones = self._requiere_sesiones()
+        sesion = sesiones.obtener_sesion_viva(sesion_id)
+        sesiones.revocar_sesion(sesion_id, motivo)
+        if sesion is not None:
+            hub.publicar_desde_hilo(
+                [sesion.rut_usuario], {'evento': EVENTO_SESION_REVOCADA}
+            )
 
     def revocar_todas_las_sesiones(self, rut: str, motivo: str) -> None:
         self._requiere_sesiones().revocar_sesiones_usuario(rut, motivo)
+        hub.publicar_desde_hilo([rut], {'evento': EVENTO_SESION_REVOCADA})
 
     def revocar_todas_las_sesiones_excepto(
         self,
@@ -220,6 +240,7 @@ class JwtAuthenticationService(AuthenticationService):
         self._requiere_sesiones().revocar_sesiones_usuario_excepto(
             rut, sesion_id, motivo,
         )
+        hub.publicar_desde_hilo([rut], {'evento': EVENTO_SESION_REVOCADA})
 
     def obtener_sesion_viva(self, sesion_id: UUID) -> Sesion | None:
         return self._requiere_sesiones().obtener_sesion_viva(sesion_id)

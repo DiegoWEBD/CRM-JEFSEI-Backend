@@ -2,6 +2,7 @@ import pytest
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+from fastapi import Request
 from starlette.websockets import WebSocketDisconnect
 
 from app.aplicacion.auth.authentication_service import AuthenticationService
@@ -78,7 +79,8 @@ def headers_auth_validos():
 
 @pytest.fixture
 def client(usuario_autenticado):
-    def override_get_current_user():
+    def override_get_current_user(request: Request):
+        request.state.sid = str(uuid4())
         return usuario_autenticado
 
     def override_repositorio_usuarios():
@@ -155,10 +157,25 @@ class TestWebSocketNotificaciones:
 
     def test_ticket_sin_proposito_websocket_se_cierra(self, client):
         # Un access token de sesión no sirve para abrir el canal.
-        token = _jwt_real.crear_access_token(crear_usuario_mock(rut=RUT_ADMIN))
+        token = _jwt_real.crear_access_token(
+            crear_usuario_mock(rut=RUT_ADMIN), sid=str(uuid4())
+        )
 
         with pytest.raises(WebSocketDisconnect) as excinfo:
             with client.websocket_connect(f'/ws/notificaciones?ticket={token}'):
+                pass
+
+        assert excinfo.value.code == 1008
+
+    def test_ticket_de_un_solo_uso(self, client):
+        """L-01 (3.4): el segundo uso del mismo ticket cierra con 1008."""
+        ticket = _ticket()
+
+        with client.websocket_connect(f'/ws/notificaciones?ticket={ticket}'):
+            pass
+
+        with pytest.raises(WebSocketDisconnect) as excinfo:
+            with client.websocket_connect(f'/ws/notificaciones?ticket={ticket}'):
                 pass
 
         assert excinfo.value.code == 1008
