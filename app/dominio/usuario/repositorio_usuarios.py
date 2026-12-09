@@ -45,7 +45,22 @@ class RepositorioUsuarios(ABC):
         pass
 
     @abstractmethod
+    def restablecer_password_temporal(self, rut: str, password_hash: str) -> bool:
+        """Fija una contraseña temporal y marca el cambio como obligatorio.
+
+        A diferencia de registrar_cambio_password, aquí NO se limpia la
+        obligación de cambio: el usuario debe cambiarla en su próximo
+        inicio de sesión (decisión D-C).
+        """
+        pass
+
+    @abstractmethod
     def marcar_cambio_password_obligatorio(self, rut: str, obligatorio: bool) -> bool:
+        pass
+
+    @abstractmethod
+    def marcar_habilitado(self, rut: str, habilitado: bool) -> bool:
+        """Habilita o deshabilita el acceso de un usuario."""
         pass
 
     @abstractmethod

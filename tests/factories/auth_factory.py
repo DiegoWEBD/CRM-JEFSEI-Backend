@@ -21,8 +21,14 @@ def crear_token_mock(
     if codigo_permisos is None:
         codigo_permisos = [
             "VER_USUARIOS",
-            "REGISTRAR_USUARIOS",
-            "ADMINISTRAR_USUARIOS",
+            "USUARIO_CREAR",
+            "USUARIO_EDITAR_DATOS",
+            "USUARIO_ASIGNAR_ROLES",
+            "USUARIO_HABILITAR",
+            "USUARIO_RESTABLECER_PASSWORD",
+            "USUARIO_ELIMINAR",
+            "ADMINISTRAR_ROLES",
+            "ADMINISTRAR_POLITICA_PASSWORD",
             "VER_METRICAS_GERENCIA",
             "VER_METRICAS_EJECUTIVO",
         ]

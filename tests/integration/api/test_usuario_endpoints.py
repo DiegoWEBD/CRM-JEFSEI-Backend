@@ -30,15 +30,14 @@ class TestUsuarioEndpoints:
             "correo": "maria@test.com",
             "telefono": "+56911111111",
             "id_sucursal": 1,
-            "password": "ClaveSegura123",
             "meta_mensual_uf": 100,
-            "codigo_roles": ["EJECUTIVO"],
             "porcentaje_comision": 0.05,
         }, headers=headers_auth_validos)
 
         assert response.status_code == 201
         data = response.json()
         assert data["message"] == "Usuario registrado correctamente"
+        assert data["contrasena_temporal"]
 
     def test_registrar_usuario_datos_invalidos(self, client, headers_auth_validos):
         response = client.post("/usuarios/", json={
@@ -47,21 +46,20 @@ class TestUsuarioEndpoints:
 
         assert response.status_code == 422
 
-    def test_registrar_usuario_password_debil(self, client, headers_auth_validos):
+    def test_registrar_usuario_con_password_es_rechazado(self, client, headers_auth_validos):
+        """D-C: el cliente no puede fijar la contraseña. El sistema la genera."""
         response = client.post("/usuarios/", json={
             "rut": "11111111-1",
             "nombre": "María López",
             "correo": "maria@test.com",
             "telefono": "+56911111111",
             "id_sucursal": 1,
-            "password": "password123",
             "meta_mensual_uf": 100,
-            "codigo_roles": ["EJECUTIVO"],
             "porcentaje_comision": 0.05,
+            "password": "ClaveSegura123",
         }, headers=headers_auth_validos)
 
-        assert response.status_code == 400
-        assert "al menos 12 caracteres" in response.json()["detail"]
+        assert response.status_code == 422
 
     def test_actualizar_usuario(self, client, headers_auth_validos):
         response = client.put("/usuarios/12345678-9", json={
@@ -70,16 +68,42 @@ class TestUsuarioEndpoints:
             "correo": "juan@test.com",
             "telefono": "+56912345678",
             "id_sucursal": 1,
-            "password": None,
             "meta_mensual_uf": 200,
-            "codigo_roles": ["ADMIN"],
             "porcentaje_comision": 0.10,
-            "habilitado": True,
         }, headers=headers_auth_validos)
 
         assert response.status_code == 200
         data = response.json()
         assert data["message"] == "Usuario actualizado correctamente"
+
+    def test_actualizar_usuario_con_password_es_rechazado(self, client, headers_auth_validos):
+        """M-08: la edición de datos básicos no acepta password, roles ni habilitado."""
+        response = client.put("/usuarios/12345678-9", json={
+            "rut": "12345678-9",
+            "nombre": "Juan Pérez",
+            "correo": "juan@test.com",
+            "telefono": "+56912345678",
+            "id_sucursal": 1,
+            "meta_mensual_uf": 200,
+            "porcentaje_comision": 0.10,
+            "password": "NuevaClave123",
+        }, headers=headers_auth_validos)
+
+        assert response.status_code == 422
+
+    def test_actualizar_usuario_con_roles_es_rechazado(self, client, headers_auth_validos):
+        response = client.put("/usuarios/12345678-9", json={
+            "rut": "12345678-9",
+            "nombre": "Juan Pérez",
+            "correo": "juan@test.com",
+            "telefono": "+56912345678",
+            "id_sucursal": 1,
+            "meta_mensual_uf": 200,
+            "porcentaje_comision": 0.10,
+            "codigo_roles": ["ADMIN"],
+        }, headers=headers_auth_validos)
+
+        assert response.status_code == 422
 
     def test_eliminar_usuario(self, client, headers_auth_validos):
         response = client.delete("/usuarios/12345678-9", headers=headers_auth_validos)

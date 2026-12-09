@@ -86,7 +86,7 @@ def obtener_sesiones(
 def revocar_sesion(
     sesion_id: UUID,
     http_request: Request,
-    admin: Usuario = Depends(permisos_requeridos('VER_SESIONES')),
+    admin: Usuario = Depends(permisos_requeridos('REVOCAR_SESIONES')),
     use_case: RevocarSesionAdminUseCase = Depends(get_revocar_sesion_admin_use_case),
 ):
     use_case.ejecutar(
@@ -102,7 +102,7 @@ def revocar_sesion(
 def revocar_todas_sesiones_usuario(
     rut_usuario: str,
     http_request: Request,
-    admin: Usuario = Depends(permisos_requeridos('VER_SESIONES')),
+    admin: Usuario = Depends(permisos_requeridos('REVOCAR_SESIONES')),
     use_case: RevocarTodasSesionesUsuarioAdminUseCase = Depends(
         get_revocar_todas_sesiones_usuario_admin_use_case
     ),
