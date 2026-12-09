@@ -6,6 +6,12 @@ from app.dominio.auditoria.eventos_auditoria import EventoAuditoria, ResultadoAu
 from app.dominio.usuario.repositorio_usuarios import RepositorioUsuarios
 from app.core.config import settings
 
+# Hash bcrypt válido usado solo para consumir el mismo tiempo de verificación
+# cuando el usuario no existe o no tiene contraseña (CWE-204: la existencia de
+# la cuenta no debe filtrarse por diferencia de tiempos). No corresponde a
+# ninguna contraseña real.
+_HASH_FICTICIO = '$2b$12$LwtptXY3Cjuo1aQNuzLI9OITtL5bp59dgnXv.uptXZxHaJGOZygvK'
+
 
 class IniciarSesionUseCase:
 
@@ -22,12 +28,23 @@ class IniciarSesionUseCase:
     def execute(self, rut: str, password: str, contexto: ContextoPeticion) -> IniciarSesionResponseDTO | None:
         usuario = self.repositorio_usuarios.buscar(rut)
 
+        # Verificar SIEMPRE contra un hash (el real o uno ficticio) para que el
+        # tiempo de respuesta no delate si la cuenta existe (CWE-204).
+        hash_para_verificar = (
+            usuario.password_hash
+            if usuario is not None and usuario.password_hash is not None
+            else _HASH_FICTICIO
+        )
+        password_valida = self.authentication_service.verificar_password(
+            password, hash_para_verificar
+        )
+
         credenciales_validas = (
             usuario is not None
             and usuario.password_hash is not None
             and usuario.habilitado
             and not usuario.eliminado
-            and self.authentication_service.verificar_password(password, usuario.password_hash)
+            and password_valida
         )
 
         if not usuario or not credenciales_validas:

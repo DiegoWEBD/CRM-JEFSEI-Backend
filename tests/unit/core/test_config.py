@@ -35,6 +35,22 @@ def test_secreto_jwt_explicito_es_aceptado(monkeypatch):
     assert settings.ACCESS_TOKEN_SECRET_KEY == 'un-secreto-fuerte-y-explícito-123'
 
 
+def test_secreto_jwt_muy_corto_es_rechazado(monkeypatch):
+    """L-04: se exigen ≥32 bytes de material de clave (256 bits)."""
+    monkeypatch.setenv('ACCESS_TOKEN_SECRET_KEY', 'b' * 31)
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_secreto_jwt_con_entropia_minima_es_aceptado(monkeypatch):
+    monkeypatch.setenv('ACCESS_TOKEN_SECRET_KEY', 'b' * 32)
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ACCESS_TOKEN_SECRET_KEY == 'b' * 32
+
+
 def test_entorno_invalido_es_rechazado(monkeypatch):
     monkeypatch.setenv('CRM_ENTORNO', 'staging')
 
