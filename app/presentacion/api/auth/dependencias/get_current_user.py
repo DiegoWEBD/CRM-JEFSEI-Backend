@@ -56,6 +56,14 @@ def get_current_user(
             detail="Usuario no autenticado"
         )
 
+    # L-01: los tickets del WebSocket (claim `proposito`) no sirven como access
+    # token: cada token tiene un único propósito.
+    if payload.get("proposito") is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuario no autenticado"
+        )
+
     rut: str | None = payload.get("rut")
     sid_raw: str | None = payload.get("sid")
 
@@ -65,25 +73,30 @@ def get_current_user(
             detail="Usuario no autenticado"
         )
 
-    # Validar que la sesión siga viva (no revocada, no expirada)
-    if sid_raw is not None:
-        try:
-            sesion_id = UUID(sid_raw)
-        except (ValueError, TypeError):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Sesión inválida"
-            )
+    # L-01: todo access token debe estar ligado a una sesión (sin fail-open).
+    if not sid_raw:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesión inválida"
+        )
 
-        sesion = authentication_service.obtener_sesion_viva(sesion_id)
-        if sesion is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Sesión revocada o expirada"
-            )
+    try:
+        sesion_id = UUID(sid_raw)
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesión inválida"
+        )
 
-        # Expone el sid para que endpoints como ws-ticket lo usen
-        request.state.sid = sid_raw
+    sesion = authentication_service.obtener_sesion_viva(sesion_id)
+    if sesion is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesión revocada o expirada"
+        )
+
+    # Expone el sid para que endpoints como ws-ticket lo usen
+    request.state.sid = sid_raw
 
     usuario = repositorio_usuarios.buscar(rut)
 

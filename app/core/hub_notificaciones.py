@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 EVENTO_NOTIFICACIONES_ACTUALIZADAS = 'notificaciones_actualizadas'
 EVENTO_CONEXION_ABIERTA = 'conexion_abierta'
 EVENTO_PING = 'ping'
+# Señal para que cada WebSocket revalide su propia sesión (L-01, 3.5): se publica
+# al RUT afectado al revocar y la conexión cierca si su `sid` ya no está vivo.
+EVENTO_SESION_REVOCADA = 'sesion_revocada'
 
 
 class HubNotificaciones:

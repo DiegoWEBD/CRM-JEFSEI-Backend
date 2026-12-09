@@ -153,7 +153,7 @@ def crear_ticket_websocket(
     """
     sid = getattr(http_request.state, 'sid', None)
     auth_service = JwtAuthenticationService(RepositorioSesionesPostgres())
-    ticket = auth_service.crear_ticket_websocket(usuario.rut, sid or '')
+    ticket = auth_service.crear_ticket_websocket(usuario.rut, sid)
 
     return {
         'ticket': ticket,
