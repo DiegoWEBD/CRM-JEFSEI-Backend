@@ -19,6 +19,7 @@ from app.infraestructura.usuario.adaptadores.usuario_json_adapter import Usuario
 from app.presentacion.api.auditoria.lib.construir_contexto_peticion import construir_contexto_peticion
 from app.presentacion.api.auth.dependencias.get_current_user import get_current_user
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
+from app.presentacion.api.auth.reautenticacion import verificar_reautenticacion
 from app.presentacion.api.dto.deps import get_paginacion_params
 from app.presentacion.api.dto.paginacion_params import PaginacionParams
 from app.presentacion.api.recordatorio.dependencias.deps import get_obtener_proximo_contacto_use_case
@@ -321,6 +322,9 @@ def actualizar_roles_usuario(
     usuario: Usuario = Depends(permisos_requeridos('USUARIO_ASIGNAR_ROLES')),
     use_case: ActualizarRolesUsuarioUseCase = Depends(get_actualizar_roles_usuario_use_case)
 ):
+    # L-10: cambiar roles es una acción sensible → exige reautenticación.
+    verificar_reautenticacion(usuario, request.contrasena_reautenticacion)
+
     actualizado = use_case.ejecutar(
         rut=rut,
         codigo_roles=request.codigo_roles,

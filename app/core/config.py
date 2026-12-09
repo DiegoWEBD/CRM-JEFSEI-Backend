@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 5
 
     # Refresh token
-    REFRESH_TOKEN_EXPIRE_DIAS: int = 30
+    REFRESH_TOKEN_EXPIRE_DIAS: int = 7
     REFRESH_TOKEN_REUSE_GRACE_SEGUNDOS: int = 30
 
     DATABASE_HOST: str = "localhost"

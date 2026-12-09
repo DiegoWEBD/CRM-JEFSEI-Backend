@@ -12,6 +12,7 @@ from app.aplicacion.auth.use_cases.revocar_todas_sesiones_usuario_admin import (
 from app.dominio.usuario.usuario import Usuario
 from app.presentacion.api.auth.dependencias.get_current_user import get_current_user
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
+from app.presentacion.api.auth.reautenticacion import verificar_reautenticacion
 from app.presentacion.api.auditoria.lib.construir_contexto_peticion import construir_contexto_peticion
 from app.presentacion.api.dto.deps import get_paginacion_params
 from app.presentacion.api.dto.paginacion_params import PaginacionParams
@@ -20,6 +21,7 @@ from app.presentacion.api.sesiones.dependencias.deps import (
     get_revocar_sesion_admin_use_case,
     get_revocar_todas_sesiones_usuario_admin_use_case,
 )
+from app.presentacion.api.sesiones.dto.revocar_sesion_request import RevocarSesionRequest
 from app.presentacion.api.sesiones.dto.sesion_json import SesionJson
 from app.dominio.auth.sesion_con_usuario import SesionConUsuario
 from app.presentacion.api.sesiones.lib.parsear_dispositivo import parsear_dispositivo
@@ -85,10 +87,13 @@ def obtener_sesiones(
 @router.patch('/{sesion_id}/revocar', status_code=status.HTTP_200_OK)
 def revocar_sesion(
     sesion_id: UUID,
+    body: RevocarSesionRequest,
     http_request: Request,
     admin: Usuario = Depends(permisos_requeridos('REVOCAR_SESIONES')),
     use_case: RevocarSesionAdminUseCase = Depends(get_revocar_sesion_admin_use_case),
 ):
+    # L-10: revocar sesiones ajenas es una acción sensible → exige reautenticación.
+    verificar_reautenticacion(admin, body.contrasena_reautenticacion)
     use_case.ejecutar(
         sesion_id=sesion_id,
         admin_rut=admin.rut,
@@ -101,12 +106,15 @@ def revocar_sesion(
 @router.patch('/usuario/{rut_usuario}/revocar-todas', status_code=status.HTTP_200_OK)
 def revocar_todas_sesiones_usuario(
     rut_usuario: str,
+    body: RevocarSesionRequest,
     http_request: Request,
     admin: Usuario = Depends(permisos_requeridos('REVOCAR_SESIONES')),
     use_case: RevocarTodasSesionesUsuarioAdminUseCase = Depends(
         get_revocar_todas_sesiones_usuario_admin_use_case
     ),
 ):
+    # L-10: revocar sesiones ajenas es una acción sensible → exige reautenticación.
+    verificar_reautenticacion(admin, body.contrasena_reautenticacion)
     use_case.ejecutar(
         rut_usuario=rut_usuario,
         admin_rut=admin.rut,

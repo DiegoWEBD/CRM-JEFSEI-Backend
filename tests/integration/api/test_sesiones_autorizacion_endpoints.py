@@ -17,6 +17,7 @@ from app.presentacion.api.sesiones.dependencias.deps import (
 )
 from tests.factories.auth_factory import crear_token_mock, headers_auth
 from tests.factories.usuario_factory import (
+    PASSWORD_PRUEBA,
     crear_permiso_mock,
     crear_rol_mock,
     crear_usuario_mock,
@@ -124,7 +125,9 @@ class TestSesionesAutorizacion:
         usuario_holder['usuario'] = _usuario_con_permisos('REVOCAR_SESIONES')
 
         response = client.patch(
-            f'/sesiones/{SESION_ID}/revocar', headers=headers_auth_validos
+            f'/sesiones/{SESION_ID}/revocar',
+            headers=headers_auth_validos,
+            json={'contrasena_reautenticacion': PASSWORD_PRUEBA},
         )
 
         assert response.status_code == 200
@@ -138,6 +141,7 @@ class TestSesionesAutorizacion:
         response = client.patch(
             f'/sesiones/usuario/{RUT_USUARIO}/revocar-todas',
             headers=headers_auth_validos,
+            json={'contrasena_reautenticacion': PASSWORD_PRUEBA},
         )
 
         assert response.status_code == 200

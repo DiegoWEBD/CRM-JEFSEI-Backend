@@ -4,7 +4,7 @@ from typing import Any
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from passlib.context import CryptContext
+import bcrypt
 import jwt
 from jwt.exceptions import PyJWTError as JWTError
 
@@ -20,19 +20,24 @@ from app.dominio.usuario.usuario import Usuario
 class JwtAuthenticationService(AuthenticationService):
 
     def __init__(self, repositorio_sesiones: RepositorioSesiones | None = None):
-        self.pwd_context = CryptContext(
-            schemes=["bcrypt"],
-            deprecated="auto"
-        )
         self._sesiones = repositorio_sesiones
 
     # ── Contraseña ──────────────────────────────────────────────
 
     def hash_password(self, password: str) -> str:
-        return self.pwd_context.hash(password)
+        return bcrypt.hashpw(
+            password.encode('utf-8'), bcrypt.gensalt()
+        ).decode('utf-8')
 
     def verificar_password(self, password_texto_plano: str, password_encriptada: str) -> bool:
-        return self.pwd_context.verify(password_texto_plano, password_encriptada)
+        try:
+            return bcrypt.checkpw(
+                password_texto_plano.encode('utf-8'),
+                password_encriptada.encode('utf-8'),
+            )
+        except ValueError:
+            # Hash malformado o contraseña fuera del límite de bcrypt (72 bytes).
+            return False
 
     # ── JWT (bajo nivel) ────────────────────────────────────────
 

@@ -13,6 +13,7 @@ from app.presentacion.api.auth.dependencias.get_current_user import get_current_
 from app.presentacion.api.usuario.deps import get_actualizar_roles_usuario_use_case
 from tests.factories.auth_factory import crear_token_mock, headers_auth
 from tests.factories.usuario_factory import (
+    PASSWORD_PRUEBA,
     crear_permiso_mock,
     crear_rol_mock,
     crear_usuario_mock,
@@ -97,7 +98,10 @@ class TestRolesAutorizacionEndpoint:
     ):
         response = client.put(
             f'/usuarios/{RUT_OBJETIVO}/roles',
-            json={'codigo_roles': ['GERENTE_GENERAL']},
+            json={
+                'codigo_roles': ['GERENTE_GENERAL'],
+                'contrasena_reautenticacion': PASSWORD_PRUEBA,
+            },
             headers=headers_auth_validos,
         )
 
@@ -112,7 +116,10 @@ class TestRolesAutorizacionEndpoint:
 
         response = client.put(
             f'/usuarios/{RUT_OBJETIVO}/roles',
-            json={'codigo_roles': ['GERENTE_GENERAL']},
+            json={
+                'codigo_roles': ['GERENTE_GENERAL'],
+                'contrasena_reautenticacion': PASSWORD_PRUEBA,
+            },
             headers=headers_auth_validos,
         )
 
@@ -129,8 +136,30 @@ class TestRolesAutorizacionEndpoint:
 
         response = client.put(
             f'/usuarios/{RUT_OBJETIVO}/roles',
-            json={'codigo_roles': ['GERENTE_GENERAL']},
+            json={
+                'codigo_roles': ['GERENTE_GENERAL'],
+                'contrasena_reautenticacion': PASSWORD_PRUEBA,
+            },
             headers=headers_auth_validos,
         )
 
         assert response.status_code == 409
+
+    def test_reautenticacion_incorrecta_retorna_403(
+        self, client, usuario_holder, headers_auth_validos
+    ):
+        """L-10: sin la contraseña correcta del actor, la acción sensible se rechaza."""
+        usuario_holder['usuario'] = _ejecutor(
+            'USUARIO_ASIGNAR_ROLES', 'ADMINISTRAR_ROLES'
+        )
+
+        response = client.put(
+            f'/usuarios/{RUT_OBJETIVO}/roles',
+            json={
+                'codigo_roles': ['GERENTE_GENERAL'],
+                'contrasena_reautenticacion': 'password-incorrecta',
+            },
+            headers=headers_auth_validos,
+        )
+
+        assert response.status_code == 403

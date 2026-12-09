@@ -1,9 +1,19 @@
 from datetime import datetime
 
+import bcrypt
+
 from app.dominio.usuario.usuario import Usuario
 from app.dominio.rol.rol import Rol
 from app.dominio.permiso.permiso import Permiso
 from app.dominio.sucursal.sucursal import Sucursal
+
+# Contraseña de prueba y su hash bcrypt REAL: la reautenticación (L-10) verifica
+# con bcrypt, así que los usuarios de test deben llevar un hash válido de una
+# contraseña conocida.
+PASSWORD_PRUEBA = 'clave-prueba-123'
+PASSWORD_HASH = bcrypt.hashpw(
+    PASSWORD_PRUEBA.encode('utf-8'), bcrypt.gensalt()
+).decode('utf-8')
 
 
 def crear_permiso_mock(
@@ -41,7 +51,7 @@ def crear_usuario_mock(
     eliminado: bool = False,
     meta_mensual_uf: int | None = 100,
     roles: list[Rol] | None = None,
-    password_hash: str = "$2b$12$LJ3m4ys1Lz0Qf5T8VqYqyOJXHq5T8VqYqyOJXHq5T8VqYqyOJXHq",
+    password_hash: str = PASSWORD_HASH,
     porcentaje_comision: float | None = 0.05,
     fecha_cambio_password: datetime | None = None,
     cambio_password_obligatorio: bool = False,
