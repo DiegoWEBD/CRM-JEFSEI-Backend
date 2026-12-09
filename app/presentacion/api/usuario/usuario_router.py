@@ -342,10 +342,10 @@ def actualizar_roles_usuario(
 @router.delete('/{rut}', status_code=status.HTTP_200_OK)
 def eliminar_usuario(
     rut: str,
-    _ = Depends(permisos_requeridos('USUARIO_ELIMINAR')),
+    usuario: Usuario = Depends(permisos_requeridos('USUARIO_ELIMINAR')),
     use_case: EliminarUsuarioUseCase = Depends(get_eliminar_usuario_use_case)
 ):
-    use_case.ejecutar(rut)
+    use_case.ejecutar(rut, usuario_ejecutor_rut=usuario.rut)
 
     return {
         'message': 'Usuario eliminado correctamente'

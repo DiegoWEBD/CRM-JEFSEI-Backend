@@ -5,6 +5,7 @@ from app.dominio.proceso_comercial.repositorio_procesos_comerciales import Repos
 from app.dominio.prospecto.prospecto import Prospecto
 from app.dominio.prospecto.repositorio_prospectos import RepositorioProspectos
 from app.dominio.recordatorio.repositorio_recordatorios import RepositorioRecordatorios
+from app.dominio.rol.repositorio_roles import RepositorioRoles
 from app.dominio.solicitud_cotizacion.repositorio_solicitudes_cotizacion import RepositorioSolicitudesCotizacion
 from app.dominio.usuario.repositorio_usuarios import RepositorioUsuarios
 from app.dominio.usuario.usuario import Usuario
@@ -19,7 +20,8 @@ class AuthorizationService:
         repositorio_usuarios: RepositorioUsuarios,
         repositorio_procesos_comerciales: RepositorioProcesosComerciales,
         repositorio_solicitudes_cotizacion: RepositorioSolicitudesCotizacion,
-        repositorio_recordatorios: RepositorioRecordatorios | None = None
+        repositorio_recordatorios: RepositorioRecordatorios | None = None,
+        repositorio_roles: RepositorioRoles | None = None
     ):
         self.authorization_repository = authorization_repository
         self.repositorio_prospectos = repositorio_prospectos
@@ -27,6 +29,27 @@ class AuthorizationService:
         self.repositorio_procesos_comerciales = repositorio_procesos_comerciales
         self.repositorio_solicitudes_cotizacion = repositorio_solicitudes_cotizacion
         self.repositorio_recordatorios = repositorio_recordatorios
+        self.repositorio_roles = repositorio_roles
+
+    def usuario_puede_asignar_roles(self, ejecutor: Usuario, codigo_roles: list[str]) -> bool:
+        """Techo de privilegios (Fase 1.1): no se pueden otorgar roles cuyos
+        permisos excedan los del ejecutor, salvo que tenga ADMINISTRAR_ROLES."""
+        permisos_ejecutor = {p.codigo for r in ejecutor.roles for p in r.permisos}
+
+        if 'ADMINISTRAR_ROLES' in permisos_ejecutor:
+            return True
+
+        if self.repositorio_roles is None:
+            return False
+
+        permisos_asignados = {
+            p.codigo
+            for r in self.repositorio_roles.obtener_con_permisos()
+            if r.codigo in codigo_roles
+            for p in r.permisos
+        }
+
+        return permisos_asignados.issubset(permisos_ejecutor)
 
     def usuario_puede_ver_prospecto(self, rut_usuario: str, id_prospecto) -> bool:
         return self.authorization_repository.usuario_puede_ver_prospecto(rut_usuario, id_prospecto)

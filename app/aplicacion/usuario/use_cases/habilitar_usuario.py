@@ -2,6 +2,7 @@ from app.aplicacion.auditoria.dtos.contexto_peticion import ContextoPeticion
 from app.aplicacion.auditoria.servicio_auditoria import ServicioAuditoria
 from app.aplicacion.auth.authentication_service import AuthenticationService
 from app.dominio.auditoria.eventos_auditoria import EventoAuditoria, ResultadoAuditoria
+from app.dominio.exceptions.conflicto_en_accion_exception import ConflictoEnAccionException
 from app.dominio.exceptions.recurso_no_encontrado import RecursoNoEncontradoException
 from app.dominio.usuario.repositorio_usuarios import RepositorioUsuarios
 
@@ -35,6 +36,9 @@ class HabilitarUsuarioUseCase:
 
         if not existente or existente.eliminado:
             raise RecursoNoEncontradoException('El usuario no existe')
+
+        if rut == usuario_ejecutor_rut and not habilitado:
+            raise ConflictoEnAccionException('No puede deshabilitar su propia cuenta')
 
         if not self.repositorio_usuarios.marcar_habilitado(rut, habilitado):
             return False

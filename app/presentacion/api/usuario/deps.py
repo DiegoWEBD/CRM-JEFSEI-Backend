@@ -56,7 +56,12 @@ def get_actualizar_roles_usuario_use_case():
     repositorio = RepositorioUsuariosPostgres()
     repositorio_roles = RepositorioRolesPostgres()
     servicio_auditoria = get_servicio_auditoria()
-    return ActualizarRolesUsuarioUseCase(repositorio, repositorio_roles, servicio_auditoria)
+    return ActualizarRolesUsuarioUseCase(
+        repositorio,
+        repositorio_roles,
+        servicio_auditoria,
+        AuthorizationServiceFactory.crear_authorization_service(),
+    )
 
 def get_eliminar_usuario_use_case():
     repositorio = RepositorioUsuariosPostgres()
