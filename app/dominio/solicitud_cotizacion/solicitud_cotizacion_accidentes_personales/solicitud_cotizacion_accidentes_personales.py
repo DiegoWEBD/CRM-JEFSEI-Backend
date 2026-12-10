@@ -21,7 +21,8 @@ class SolicitudCotizacionAccidentesPersonales(SolicitudCotizacion):
         recotizacion: bool,
         motivo_recotizacion: str | None,
         actividades: list[ActividadAccidentesPersonales],
-        cantidad_cotizaciones: int = 0
+        cantidad_cotizaciones: int = 0,
+        estudio_disponible: bool = False
     ):
         super().__init__(
             id=id,
@@ -36,7 +37,8 @@ class SolicitudCotizacionAccidentesPersonales(SolicitudCotizacion):
             rut_ejecutivo_comercial=rut_ejecutivo_comercial,
             nombre_ejecutivo_comercial=nombre_ejecutivo_comercial,
             producto=producto,
-            cantidad_cotizaciones=cantidad_cotizaciones
+            cantidad_cotizaciones=cantidad_cotizaciones,
+            estudio_disponible=estudio_disponible
         )
 
         self.actividades = actividades

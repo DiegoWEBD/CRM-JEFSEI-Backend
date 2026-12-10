@@ -202,7 +202,8 @@ class RepositorioSolicitudesCotizacionPostgres(RepositorioSolicitudesCotizacion)
                     P.informacion_completa,
                     PC.rut_ej_comercial,
                     EJ_COM.nombre as nombre_ejecutivo_comercial,
-                    (select count(*) from Cotizacion C where C.id_solicitud = SC.id) as cantidad_cotizaciones
+                    (select count(*) from Cotizacion C where C.id_solicitud = SC.id) as cantidad_cotizaciones,
+                    exists(select 1 from EstudioComercialCondominio E where E.id_solicitud = SC.id) as estudio_disponible
                     from SolicitudCotizacion SC
                     inner join ProcesoComercial PC
                     on SC.id_proceso_comercial = PC.id
@@ -238,6 +239,7 @@ class RepositorioSolicitudesCotizacionPostgres(RepositorioSolicitudesCotizacion)
                     nombre_ejecutivo_comercial = row['nombre_ejecutivo_comercial']
                     producto = row['producto']
                     cantidad_cotizaciones = row['cantidad_cotizaciones']
+                    estudio_disponible = row['estudio_disponible']
 
                     if tipo == 'vida_guardia':
                         query = '''
@@ -270,6 +272,7 @@ class RepositorioSolicitudesCotizacionPostgres(RepositorioSolicitudesCotizacion)
                             nombre_ejecutivo_comercial=nombre_ejecutivo_comercial,
                             producto=producto,
                             cantidad_cotizaciones=cantidad_cotizaciones,
+                            estudio_disponible=estudio_disponible,
                             numero_guardias=row_solicitud['numero_guardias']
                         ))
 
@@ -308,6 +311,7 @@ class RepositorioSolicitudesCotizacionPostgres(RepositorioSolicitudesCotizacion)
                             nombre_ejecutivo_comercial=nombre_ejecutivo_comercial,
                             producto=producto,
                             cantidad_cotizaciones=cantidad_cotizaciones,
+                            estudio_disponible=estudio_disponible,
                             actividades=actividades
                         ))
 
@@ -342,6 +346,7 @@ class RepositorioSolicitudesCotizacionPostgres(RepositorioSolicitudesCotizacion)
                             nombre_ejecutivo_comercial=nombre_ejecutivo_comercial,
                             producto=producto,
                             cantidad_cotizaciones=cantidad_cotizaciones,
+                            estudio_disponible=estudio_disponible,
                             limite=row_solicitud['limite_responsabilidad_civil'],
                             actividad_del_condominio=row_solicitud['actividad_del_condominio']
                         ))
@@ -361,7 +366,8 @@ class RepositorioSolicitudesCotizacionPostgres(RepositorioSolicitudesCotizacion)
                             rut_ejecutivo_comercial=rut_ej_comercial,
                             nombre_ejecutivo_comercial=nombre_ejecutivo_comercial,
                             producto=producto,
-                            cantidad_cotizaciones=cantidad_cotizaciones
+                            cantidad_cotizaciones=cantidad_cotizaciones,
+                            estudio_disponible=estudio_disponible
                         ))
 
             return cotizaciones 
