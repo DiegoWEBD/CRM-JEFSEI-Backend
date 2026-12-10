@@ -41,6 +41,10 @@ class TupleRowsUsuarioAdapter:
 
         for row in self.rows:
             codigo_rol = row['codigo_rol']
+
+            if codigo_rol is None:
+                continue
+
             rol = roles.get(codigo_rol)
 
             if rol is None:
