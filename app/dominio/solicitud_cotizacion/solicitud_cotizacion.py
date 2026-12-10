@@ -17,7 +17,8 @@ class SolicitudCotizacion:
         recotizacion: bool,
         motivo_recotizacion: str | None,
         monto_asegurado: float | None = None,
-        cantidad_cotizaciones: int = 0
+        cantidad_cotizaciones: int = 0,
+        estudio_disponible: bool = False
     ):
         self.id = id
         self.fecha = fecha
@@ -33,3 +34,4 @@ class SolicitudCotizacion:
         self.nombre_ejecutivo_comercial = nombre_ejecutivo_comercial
         self.producto = producto
         self.cantidad_cotizaciones = cantidad_cotizaciones
+        self.estudio_disponible = estudio_disponible

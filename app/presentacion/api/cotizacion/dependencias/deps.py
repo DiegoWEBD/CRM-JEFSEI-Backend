@@ -27,6 +27,10 @@ def get_obtener_cotizaciones_por_solicitud_use_case():
         repositorio_solicitudes_cotizacion=repositorio_solicitudes_cotizacion
     )
 
+
+def get_repositorio_cotizaciones():
+    return RepositorioCotizacionesPostgres()
+
 def get_registrar_cotizacion_a_solicitud_use_case():
     repositorio_companies = RepositorioCompanySegurosPostgres()
     repositorio_solicitudes_cotizacion = RepositorioSolicitudesCotizacionPostgres()

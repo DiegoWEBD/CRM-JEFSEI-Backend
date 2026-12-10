@@ -17,14 +17,20 @@ class CotizacionJsonAdapter:
     def __init__(self, cotizacion: Cotizacion) -> None:
         self.cotizacion = cotizacion
 
-    def to_cotizacion_json(self) -> CotizacionJson:
+    def to_cotizacion_json(self, incluir_archivo: bool = False) -> CotizacionJson:
+        """Serializa la cotización a su JSON.
+
+        `incluir_archivo` embebe el PDF en base64 (lectura de disco). Por
+        defecto es False: el listado solo lleva metadatos y el archivo se
+        sirve bajo demanda vía `GET /{id}/cotizaciones/{id_cotizacion}/archivo`.
+        """
 
         if self.cotizacion.id is None:
             raise Exception('Cotización inválida, indique id')
 
         archivo_base64 = None
 
-        if self.cotizacion.nombre_archivo:
+        if incluir_archivo and self.cotizacion.nombre_archivo:
             ruta = os.path.join(self.RUTA_BASE, self.cotizacion.nombre_archivo)
             if os.path.exists(ruta):
                 with open(ruta, 'rb') as f:

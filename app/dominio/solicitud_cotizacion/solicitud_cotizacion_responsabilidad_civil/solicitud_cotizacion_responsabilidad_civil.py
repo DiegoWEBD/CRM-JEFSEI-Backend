@@ -20,7 +20,8 @@ class SolicitudCotizacionResponsabilidadCivil(SolicitudCotizacion):
         motivo_recotizacion: str | None,
         actividad_del_condominio: str,
         limite: float,
-        cantidad_cotizaciones: int = 0
+        cantidad_cotizaciones: int = 0,
+        estudio_disponible: bool = False
     ):
         super().__init__(
             id=id,
@@ -35,7 +36,8 @@ class SolicitudCotizacionResponsabilidadCivil(SolicitudCotizacion):
             rut_ejecutivo_comercial=rut_ejecutivo_comercial,
             nombre_ejecutivo_comercial=nombre_ejecutivo_comercial,
             producto=producto,
-            cantidad_cotizaciones=cantidad_cotizaciones
+            cantidad_cotizaciones=cantidad_cotizaciones,
+            estudio_disponible=estudio_disponible
         )
 
         self.limite = limite

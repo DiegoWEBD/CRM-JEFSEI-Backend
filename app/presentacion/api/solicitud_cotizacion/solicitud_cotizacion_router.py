@@ -17,6 +17,7 @@ from app.aplicacion.solicitud_cotizacion.use_cases.obtener_detalle_solicitud imp
 from app.aplicacion.solicitud_cotizacion.use_cases.obtener_panel_cotizaciones import ObtenerPanelCotizacionesUseCase
 from app.aplicacion.solicitud_cotizacion.use_cases.obtener_resumen_solicitudes_cotizacion_activas import ObtenerResumenSolicitudesCotizacionActivasUseCase
 from app.core.archivos import TAMANO_MAXIMO_ARCHIVO
+from app.dominio.cotizacion.repositorio_cotizaciones import RepositorioCotizaciones
 from app.dominio.usuario.usuario import Usuario
 from app.infraestructura.cotizacion.adaptadores.cotizacion_json_adapter import CotizacionJsonAdapter
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
@@ -26,6 +27,7 @@ from app.presentacion.api.cotizacion.dependencias.deps import (
     get_listar_estudios_comerciales_use_case,
     get_obtener_cotizaciones_por_solicitud_use_case,
     get_registrar_cotizacion_a_solicitud_use_case,
+    get_repositorio_cotizaciones,
     get_subir_estudio_comercial_use_case,
 )
 from app.presentacion.api.estudio_comercial.deps import get_repositorio_estudios
@@ -161,6 +163,31 @@ def obtener_cotizaciones_por_solicitud(
     return {
         'cotizaciones': [CotizacionJsonAdapter(cotizacion).to_cotizacion_json() for cotizacion in cotizaciones]
     } 
+
+
+@router.get('/{id}/cotizaciones/{id_cotizacion}/archivo', status_code=status.HTTP_200_OK)
+def descargar_archivo_cotizacion(
+    id: int,
+    id_cotizacion: int,
+    usuario: Usuario = Depends(permisos_requeridos('VER_COTIZACIONES_GLOBAL', 'VER_COTIZACIONES_PROPIAS')),
+    authorization_service: AuthorizationService = Depends(get_authorization_service),
+    repositorio: RepositorioCotizaciones = Depends(get_repositorio_cotizaciones)
+):
+    if not authorization_service.usuario_puede_ver_cotizaciones(usuario, id):
+        raise UsuarioNoAutorizadoException
+
+    cotizacion = repositorio.obtener_por_id(id_cotizacion)
+    if cotizacion is None or not repositorio.cotizacion_pertenece_a_solicitud(cotizacion, id):
+        raise HTTPException(status_code=404, detail='Cotización no encontrada')
+
+    if cotizacion.nombre_archivo is None:
+        raise HTTPException(status_code=404, detail='Archivo no encontrado')
+
+    ruta = os.path.join(CotizacionJsonAdapter.RUTA_BASE, cotizacion.nombre_archivo)
+    if not os.path.exists(ruta):
+        raise HTTPException(status_code=404, detail='Archivo no encontrado')
+
+    return FileResponse(ruta, media_type='application/pdf', filename=cotizacion.nombre_archivo)
 
 
 @router.post('/{id}/cotizaciones', status_code=status.HTTP_201_CREATED)
