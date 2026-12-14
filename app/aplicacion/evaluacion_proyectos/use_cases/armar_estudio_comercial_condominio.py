@@ -24,6 +24,19 @@ from app.infraestructura.lib.convertir_numero_a_formato_chileno import convertir
 from app.presentacion.api.estudio_comercial.dto.seccion_estudio_comercial_request import SeccionEstudioComercialRequest
 
 
+ORDEN_COBERTURA_ESTUDIO = {
+    'incendio': 0,
+    'incendio_sismo': 1,
+    'general': 2,
+}
+
+ETIQUETA_COBERTURA_ESTUDIO = {
+    'incendio': 'Sólo incendio',
+    'incendio_sismo': 'Incendio + Sismo',
+    'general': '',
+}
+
+
 class ArmarEstudioComercialCondominioUseCase:
 
     def __init__(
@@ -257,26 +270,37 @@ class ArmarEstudioComercialCondominioUseCase:
         secciones_estudio: list[SeccionEstudioComercial] = []
 
         for seccion in secciones:
-            detalles_seccion: list[DetalleEstudioComercial] = []
+            grupos_detalles: list[dict[str, object]] = []
 
-            for cotizacion in cotizaciones:
-                for opcion in cotizacion.opciones:
-                    detalle = self.__detalle_estudio(
-                        cotizacion=cotizacion,
-                        opcion=opcion,
-                        monto_asegurado=seccion.monto_asegurado,
-                        porcentaje_infraseguro=0,
-                        cantidad_cuotas=cantidad_cuotas
-                    )
+            for tipo_cobertura in ORDEN_COBERTURA_ESTUDIO:
+                detalles_grupo: list[DetalleEstudioComercial] = []
+                for cotizacion in cotizaciones:
+                    for opcion in cotizacion.opciones:
+                        if opcion.tipo_cobertura != tipo_cobertura:
+                            continue
+                        detalle = self.__detalle_estudio(
+                            cotizacion=cotizacion,
+                            opcion=opcion,
+                            monto_asegurado=seccion.monto_asegurado,
+                            porcentaje_infraseguro=0,
+                            cantidad_cuotas=cantidad_cuotas
+                        )
+                        detalles_grupo.append(detalle)
 
-                    detalles_seccion.append(detalle)
+                if detalles_grupo:
+                    grupos_detalles.append({
+                        'etiqueta_cobertura': ETIQUETA_COBERTURA_ESTUDIO.get(tipo_cobertura, ''),
+                        'detalles': detalles_grupo,
+                    })
 
             seccion_estudio = SeccionEstudioComercial(
                 titulo=seccion.titulo,
                 monto_asegurado=seccion.monto_asegurado,
                 numero_propietarios=seccion.numero_propietarios,
-                detalles=detalles_seccion
+                detalles=[],  # se renderiza por grupos
             )
+            # adjuntar grupos para el render (atributo dinámico)
+            seccion_estudio.grupos_detalles = grupos_detalles  # type: ignore[attr-defined]
 
             secciones_estudio.append(seccion_estudio)
 
@@ -311,66 +335,72 @@ class ArmarEstudioComercialCondominioUseCase:
             'porcentaje_infraseguro_segundo_ejemplo': convertir_numero_a_formato_chileno(infraseguro_segundo_ejemplo * 100) if infraseguro_segundo_ejemplo is not None else None,
         })
 
-        detalles_monto_asegurado_actual: list[DetalleEstudioComercial] = []
-        detalles_monto_asegurado_primer_ejemplo: list[DetalleEstudioComercial] = []
-        detalles_monto_asegurado_segundo_ejemplo: list[DetalleEstudioComercial] = []
-        detalles_monto_asegurado_sugerido: list[DetalleEstudioComercial] = []
+        grupos_monto_asegurado_actual: list[dict[str, object]] = []
+        grupos_monto_asegurado_primer_ejemplo: list[dict[str, object]] = []
+        grupos_monto_asegurado_segundo_ejemplo: list[dict[str, object]] = []
+        grupos_monto_asegurado_sugerido: list[dict[str, object]] = []
 
-        for cotizacion in cotizaciones:
-            for opcion in cotizacion.opciones:
+        for tipo_cobertura in ORDEN_COBERTURA_ESTUDIO:
+            detalles_actual: list[DetalleEstudioComercial] = []
+            detalles_primer: list[DetalleEstudioComercial] = []
+            detalles_segundo: list[DetalleEstudioComercial] = []
+            detalles_sugerido: list[DetalleEstudioComercial] = []
 
-                # Monto asegurado sugerido
-                detalle_monto_asegurado_sugerido = self.__detalle_estudio(
-                    cotizacion=cotizacion,
-                    opcion=opcion,
-                    monto_asegurado=monto_asegurado_sugerido,
-                    porcentaje_infraseguro=0,
-                    cantidad_cuotas=cantidad_cuotas
-                )
+            for cotizacion in cotizaciones:
+                for opcion in cotizacion.opciones:
+                    if opcion.tipo_cobertura != tipo_cobertura:
+                        continue
 
-                detalles_monto_asegurado_sugerido.append(detalle_monto_asegurado_sugerido)
-
-                # Monto asegurado actual
-                if monto_asegurado_actual is not None and infraseguro_actual is not None:
-                    detalle_monto_asegurado_actual = self.__detalle_estudio(
+                    detalles_sugerido.append(self.__detalle_estudio(
                         cotizacion=cotizacion,
                         opcion=opcion,
-                        monto_asegurado=monto_asegurado_actual,
-                        porcentaje_infraseguro=infraseguro_actual,
-                        cantidad_cuotas=cantidad_cuotas
-                    )
+                        monto_asegurado=monto_asegurado_sugerido,
+                        porcentaje_infraseguro=0,
+                        cantidad_cuotas=cantidad_cuotas,
+                    ))
 
-                    detalles_monto_asegurado_actual.append(detalle_monto_asegurado_actual)
+                    if monto_asegurado_actual is not None and infraseguro_actual is not None:
+                        detalles_actual.append(self.__detalle_estudio(
+                            cotizacion=cotizacion,
+                            opcion=opcion,
+                            monto_asegurado=monto_asegurado_actual,
+                            porcentaje_infraseguro=infraseguro_actual,
+                            cantidad_cuotas=cantidad_cuotas,
+                        ))
 
-                # Monto asegurado primer ejemplo infraseguro
-                if monto_asegurado_primer_ejemplo is not None and infraseguro_primer_ejemplo is not None:
-                    detalle_monto_asegurado_primer_ejemplo = self.__detalle_estudio(
-                        cotizacion=cotizacion,
-                        opcion=opcion,
-                        monto_asegurado=monto_asegurado_primer_ejemplo,
-                        porcentaje_infraseguro=infraseguro_primer_ejemplo,
-                        cantidad_cuotas=cantidad_cuotas
-                    )
+                    if monto_asegurado_primer_ejemplo is not None and infraseguro_primer_ejemplo is not None:
+                        detalles_primer.append(self.__detalle_estudio(
+                            cotizacion=cotizacion,
+                            opcion=opcion,
+                            monto_asegurado=monto_asegurado_primer_ejemplo,
+                            porcentaje_infraseguro=infraseguro_primer_ejemplo,
+                            cantidad_cuotas=cantidad_cuotas,
+                        ))
 
-                    detalles_monto_asegurado_primer_ejemplo.append(detalle_monto_asegurado_primer_ejemplo)
+                    if monto_asegurado_segundo_ejemplo is not None and infraseguro_segundo_ejemplo is not None:
+                        detalles_segundo.append(self.__detalle_estudio(
+                            cotizacion=cotizacion,
+                            opcion=opcion,
+                            monto_asegurado=monto_asegurado_segundo_ejemplo,
+                            porcentaje_infraseguro=infraseguro_segundo_ejemplo,
+                            cantidad_cuotas=cantidad_cuotas,
+                        ))
 
-                # Monto asegurado segundo ejemplo infraseguro
-                if monto_asegurado_segundo_ejemplo is not None and infraseguro_segundo_ejemplo is not None:
-                    detalle_monto_asegurado_segundo_ejemplo = self.__detalle_estudio(
-                        cotizacion=cotizacion,
-                        opcion=opcion,
-                        monto_asegurado=monto_asegurado_segundo_ejemplo,
-                        porcentaje_infraseguro=infraseguro_segundo_ejemplo,
-                        cantidad_cuotas=cantidad_cuotas
-                    )
-
-                    detalles_monto_asegurado_segundo_ejemplo.append(detalle_monto_asegurado_segundo_ejemplo)
+            etiqueta = ETIQUETA_COBERTURA_ESTUDIO.get(tipo_cobertura, '')
+            if detalles_sugerido:
+                grupos_monto_asegurado_sugerido.append({'etiqueta_cobertura': etiqueta, 'detalles': detalles_sugerido})
+            if detalles_actual:
+                grupos_monto_asegurado_actual.append({'etiqueta_cobertura': etiqueta, 'detalles': detalles_actual})
+            if detalles_primer:
+                grupos_monto_asegurado_primer_ejemplo.append({'etiqueta_cobertura': etiqueta, 'detalles': detalles_primer})
+            if detalles_segundo:
+                grupos_monto_asegurado_segundo_ejemplo.append({'etiqueta_cobertura': etiqueta, 'detalles': detalles_segundo})
 
 
-        self.__renderizar_detalles_docx(detalles_monto_asegurado_actual, cantidad_unidades, 'detalles_monto_asegurado_actual', valor_uf)
-        self.__renderizar_detalles_docx(detalles_monto_asegurado_primer_ejemplo, cantidad_unidades, 'detalles_monto_asegurado_primer_ejemplo', valor_uf)
-        self.__renderizar_detalles_docx(detalles_monto_asegurado_segundo_ejemplo, cantidad_unidades, 'detalles_monto_asegurado_segundo_ejemplo', valor_uf)
-        self.__renderizar_detalles_docx(detalles_monto_asegurado_sugerido, cantidad_unidades, 'detalles_monto_asegurado_sugerido', valor_uf)
+        self.__renderizar_grupos_docx(grupos_monto_asegurado_actual, cantidad_unidades, 'grupos_monto_asegurado_actual', valor_uf)
+        self.__renderizar_grupos_docx(grupos_monto_asegurado_primer_ejemplo, cantidad_unidades, 'grupos_monto_asegurado_primer_ejemplo', valor_uf)
+        self.__renderizar_grupos_docx(grupos_monto_asegurado_segundo_ejemplo, cantidad_unidades, 'grupos_monto_asegurado_segundo_ejemplo', valor_uf)
+        self.__renderizar_grupos_docx(grupos_monto_asegurado_sugerido, cantidad_unidades, 'grupos_monto_asegurado_sugerido', valor_uf)
 
     
     def __detalle_estudio( 
@@ -423,9 +453,11 @@ class ArmarEstudioComercialCondominioUseCase:
         """
 
         nombre = detalle.cotizacion.company.nombre.upper()
-        etiqueta = detalle.opcion.etiqueta
+        etiqueta = ETIQUETA_COBERTURA_ESTUDIO.get(
+            detalle.opcion.tipo_cobertura, detalle.opcion.etiqueta
+        )
 
-        return f'{nombre} · {etiqueta}' if etiqueta else nombre
+        return f'{nombre} — {etiqueta}' if etiqueta else nombre
 
     def __renderizar_secciones_docx(self, secciones: list[SeccionEstudioComercial] | None, valor_uf: float):
 
@@ -441,34 +473,42 @@ class ArmarEstudioComercialCondominioUseCase:
             if i > 0:
                 rt.add('\f')  # Agrega un salto de página antes de la sección, excepto para la primera sección
             
-            detalles_seccion = []
+            grupos_datos = []
+            grupos = getattr(seccion, 'grupos_detalles', None) or []
+            for grupo in grupos:
+                detalles_grupo = []
+                for detalle in grupo.get('detalles', []):
+                    valor_cuota_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(detalle.valor_cuota, valor_uf)
+                    prorrateo_uf: float | None = None
+                    prorrateo_pesos: float | None = None
 
-            for detalle in seccion.detalles:
-                valor_cuota_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(detalle.valor_cuota, valor_uf)
-                prorrateo_uf: float | None = None
-                prorrateo_pesos: float | None = None
+                    if seccion.numero_propietarios is not None:
+                        prorrateo_uf = detalle.valor_cuota / seccion.numero_propietarios
+                        prorrateo_pesos = valor_cuota_pesos / seccion.numero_propietarios
 
-                if seccion.numero_propietarios is not None:
-                    prorrateo_uf = detalle.valor_cuota / seccion.numero_propietarios
-                    prorrateo_pesos = valor_cuota_pesos / seccion.numero_propietarios
+                    logo = InlineImage(
+                        self.doc,
+                        f'app/infraestructura/logos/companies/company_{detalle.cotizacion.company.id}.png',
+                        width=Mm(25)
+                    )
 
-                logo = InlineImage(
-                    self.doc,
-                    f'app/infraestructura/logos/companies/company_{detalle.cotizacion.company.id}.png',
-                    width=Mm(25)
-                )
+                    detalles_grupo.append({
+                        'logo': logo,
+                        'nombre_company': detalle.cotizacion.company.nombre.upper(),
+                        'monto_asegurado': convertir_numero_a_formato_chileno(detalle.monto_asegurado),
+                        'prima_anual': convertir_numero_a_formato_chileno(detalle.prima_bruta),
+                        'valor_cuota_uf': convertir_numero_a_formato_chileno(detalle.valor_cuota),
+                        'valor_cuota_pesos': convertir_numero_a_formato_chileno(valor_cuota_pesos, decimales=0),
+                        'prorrateo_uf': convertir_numero_a_formato_chileno(prorrateo_uf, 4) if prorrateo_uf is not None else None,
+                        'prorrateo_pesos': convertir_numero_a_formato_chileno(prorrateo_pesos, decimales=0) if prorrateo_pesos is not None else None,
+                        'numero_propietarios': seccion.numero_propietarios
+                    })
 
-                detalles_seccion.append({
-                    'logo': logo,
-                    'nombre_company': self.__nombre_company_con_opcion(detalle),
-                    'monto_asegurado': convertir_numero_a_formato_chileno(detalle.monto_asegurado),
-                    'prima_anual': convertir_numero_a_formato_chileno(detalle.prima_bruta),
-                    'valor_cuota_uf': convertir_numero_a_formato_chileno(detalle.valor_cuota),
-                    'valor_cuota_pesos': convertir_numero_a_formato_chileno(valor_cuota_pesos, decimales=0),
-                    'prorrateo_uf': convertir_numero_a_formato_chileno(prorrateo_uf, 4) if prorrateo_uf is not None else None,
-                    'prorrateo_pesos': convertir_numero_a_formato_chileno(prorrateo_pesos, decimales=0) if prorrateo_pesos is not None else None,
-                    'numero_propietarios': seccion.numero_propietarios
-                })
+                if detalles_grupo:
+                    grupos_datos.append({
+                        'etiqueta_cobertura': grupo.get('etiqueta_cobertura', ''),
+                        'detalles': detalles_grupo,
+                    })
 
             datos_secciones.append({
                 'n': i + 1,
@@ -476,36 +516,49 @@ class ArmarEstudioComercialCondominioUseCase:
                 'titulo': seccion.titulo.upper(),
                 'monto_asegurado': convertir_numero_a_formato_chileno(seccion.monto_asegurado),
                 'numero_propietarios': seccion.numero_propietarios,
-                'detalles_monto_asegurado': detalles_seccion
+                'grupos_detalles_monto_asegurado': grupos_datos,
+                # Compatibilidad con loops antiguos de la plantilla.
+                'detalles_monto_asegurado': [d for g in grupos_datos for d in g.get('detalles', [])],
             })
 
         self.datos_plantilla['secciones'] = datos_secciones
     
 
-    def __renderizar_detalles_docx(self, detalles: list[DetalleEstudioComercial], cantidad_unidades: int, dict_key: str, valor_uf: float):
-        datos_detalles = []
+    def __renderizar_grupos_docx(self, grupos: list[dict[str, object]], cantidad_unidades: int, dict_key: str, valor_uf: float):
+        grupos_datos = []
 
-        for detalle in detalles:
-            valor_cuota_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(detalle.valor_cuota, valor_uf)
-            prorrateo_pesos = valor_cuota_pesos / cantidad_unidades
+        for grupo in grupos:
+            detalles_datos = []
+            for detalle in grupo.get('detalles', []):
+                valor_cuota_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(detalle.valor_cuota, valor_uf)
+                prorrateo_pesos = valor_cuota_pesos / cantidad_unidades
 
-            logo = InlineImage(
-                self.doc,
-                f'app/infraestructura/logos/companies/company_{detalle.cotizacion.company.id}.png',
-                width=Mm(25)
-            )
+                logo = InlineImage(
+                    self.doc,
+                    f'app/infraestructura/logos/companies/company_{detalle.cotizacion.company.id}.png',
+                    width=Mm(25)
+                )
 
-            datos_detalles.append({
-                'logo': logo,
-                'nombre_company': self.__nombre_company_con_opcion(detalle),
-                'monto_asegurado': convertir_numero_a_formato_chileno(detalle.monto_asegurado),
-                'prima_anual': convertir_numero_a_formato_chileno(detalle.prima_bruta),
-                'valor_cuota_uf': convertir_numero_a_formato_chileno(detalle.valor_cuota),
-                'valor_cuota_pesos': convertir_numero_a_formato_chileno(valor_cuota_pesos, decimales=0),
-                'prorrateo_pesos': convertir_numero_a_formato_chileno(prorrateo_pesos, decimales=0)
-            })
+                detalles_datos.append({
+                    'logo': logo,
+                    'nombre_company': detalle.cotizacion.company.nombre.upper(),
+                    'monto_asegurado': convertir_numero_a_formato_chileno(detalle.monto_asegurado),
+                    'prima_anual': convertir_numero_a_formato_chileno(detalle.prima_bruta),
+                    'valor_cuota_uf': convertir_numero_a_formato_chileno(detalle.valor_cuota),
+                    'valor_cuota_pesos': convertir_numero_a_formato_chileno(valor_cuota_pesos, decimales=0),
+                    'prorrateo_pesos': convertir_numero_a_formato_chileno(prorrateo_pesos, decimales=0)
+                })
 
-        self.datos_plantilla[dict_key] = datos_detalles
+            if detalles_datos:
+                grupos_datos.append({
+                    'etiqueta_cobertura': grupo.get('etiqueta_cobertura', ''),
+                    'detalles': detalles_datos,
+                })
+
+        self.datos_plantilla[dict_key] = grupos_datos
+        # Compatibilidad con loops antiguos de la plantilla (tablas/resúmenes).
+        clave_plana = dict_key.replace('grupos_monto_asegurado', 'detalles_monto_asegurado', 1)
+        self.datos_plantilla[clave_plana] = [d for g in grupos_datos for d in g.get('detalles', [])]
 
 
     
