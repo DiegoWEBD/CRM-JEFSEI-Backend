@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -5,6 +6,7 @@ from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
 from app.dominio.cotizacion.cotizacion import Cotizacion
+from app.dominio.cotizacion.opcion_cobertura import INCENDIO, INCENDIO_SISMO, OpcionCobertura
 from app.dominio.estudio_comercial.desglose_unidades.desglose_unidad import DesgloseUnidad
 from app.dominio.estudio_comercial.desglose_unidades.totales_prima import TotalesPrima
 from app.infraestructura.lib.estilo_excel import (
@@ -22,7 +24,13 @@ from app.infraestructura.lib.estilo_excel import (
 )
 
 HOJA_PRORRATEO = 'Prorrateo metros cuadrados'
-HOJA_DESGLOSE = 'Desglose cotizaciones'
+
+# Hoja por cada opción de cobertura. Los nombres son fijos y menores a los
+# 31 caracteres que permite Excel.
+HOJAS_COBERTURA = (
+    (INCENDIO, 'Incendio'),
+    (INCENDIO_SISMO, 'Incendio + Sismo'),
+)
 
 # Hoja «Prorrateo metros cuadrados»
 COLUMNAS_PRORRATEO = (
@@ -33,7 +41,7 @@ COLUMNAS_PRORRATEO = (
     'Monto asegurado (UF)',
 )
 
-# Hoja «Desglose cotizaciones»
+# Hojas de cobertura
 COLUMNAS_COMPARTIDAS = (
     'Unidad',
     'Monto asegurado (UF)',
@@ -54,17 +62,26 @@ FILA_INFORMACION = 2
 FILA_RESUMEN = 3
 FILA_VACIA = 4
 
-# (cotizacion, totales de referencia, desglose por unidad, cuota referencia UF, cuota referencia CLP)
-DetalleDesglose = tuple[Cotizacion, TotalesPrima, list[DesgloseUnidad], float, float]
+
+@dataclass
+class DetalleDesglose:
+    """Desglose por unidad de una opción de cobertura de una cotización."""
+
+    cotizacion: Cotizacion
+    opcion: OpcionCobertura
+    totales: TotalesPrima
+    desglose: list[DesgloseUnidad]
+    cuota_referencia_uf: float
+    cuota_referencia_pesos: float
 
 
 class GeneradorExcelDesgloseUnidades:
-    """Genera el Excel con el desglose por unidad de las cotizaciones de una solicitud.
+    """Genera el Excel con el desglose por unidad de una solicitud de unidades.
 
-    Dos hojas: «Prorrateo metros cuadrados» (alícuota, montos de reconstrucción
-    y asegurados por unidad) y «Desglose cotizaciones» (monto asegurado,
-    prorrateo por monto asegurado y, por cada cotización, la prima bruta
-    repartida junto al valor de la cuota en UF y en pesos de cada unidad).
+    Dos hojas de alícuota más una hoja por opción de cobertura: «Incendio» y
+    «Incendio + Sismo». Cada hoja de cobertura agrupa a todas las compañías
+    que cotizaron esa opción, con su prima bruta repartida y el valor de la
+    cuota de cada unidad.
 
     Solo se listan las unidades no descartadas; los totales suman las unidades
     mostradas.
@@ -80,11 +97,18 @@ class GeneradorExcelDesgloseUnidades:
         encabezado: dict,
     ) -> str:
         # El desglose solo incluye las unidades no descartadas. Cada lista de
-        # desglose por cotización se filtra igual, conservando el alineamiento
-        # posicional entre cotizaciones.
+        # desglose por opción se filtra igual, conservando el alineamiento
+        # posicional entre opciones.
         datos = [
-            (cotizacion, totales, [u for u in desglose if not u.descartada], cuota_uf, cuota_pesos)
-            for cotizacion, totales, desglose, cuota_uf, cuota_pesos in datos
+            DetalleDesglose(
+                cotizacion=detalle.cotizacion,
+                opcion=detalle.opcion,
+                totales=detalle.totales,
+                desglose=[u for u in detalle.desglose if not u.descartada],
+                cuota_referencia_uf=detalle.cuota_referencia_uf,
+                cuota_referencia_pesos=detalle.cuota_referencia_pesos,
+            )
+            for detalle in datos
         ]
 
         nombre = f'desglose_unidades_solicitud_{id_solicitud}'
@@ -97,8 +121,14 @@ class GeneradorExcelDesgloseUnidades:
         hoja_prorrateo.title = HOJA_PRORRATEO
         self.__armar_hoja_prorrateo(hoja_prorrateo, datos, encabezado)
 
-        hoja_desglose = libro.create_sheet(HOJA_DESGLOSE)
-        self.__armar_hoja_desglose(hoja_desglose, datos, encabezado)
+        for tipo_cobertura, titulo_hoja in HOJAS_COBERTURA:
+            detalles = [d for d in datos if d.opcion.tipo_cobertura == tipo_cobertura]
+
+            if not detalles:
+                continue
+
+            hoja = libro.create_sheet(titulo_hoja)
+            self.__armar_hoja_cobertura(hoja, detalles, encabezado)
 
         ruta = carpeta / f'{nombre}.xlsx'
         libro.save(ruta)
@@ -117,7 +147,7 @@ class GeneradorExcelDesgloseUnidades:
         for columna, texto in enumerate(COLUMNAS_PRORRATEO, start=1):
             escribir_encabezado(hoja, fila_encabezados, columna, texto)
 
-        unidades = datos[0][2] if datos else []
+        unidades = datos[0].desglose if datos else []
         fila = fila_encabezados + 1
 
         for indice, unidad in enumerate(unidades):
@@ -157,10 +187,10 @@ class GeneradorExcelDesgloseUnidades:
         )
 
     # ------------------------------------------------------------------
-    # Hoja «Desglose cotizaciones»
+    # Hoja por opción de cobertura
     # ------------------------------------------------------------------
 
-    def __armar_hoja_desglose(self, hoja, datos: list[DetalleDesglose], encabezado: dict) -> None:
+    def __armar_hoja_cobertura(self, hoja, datos: list[DetalleDesglose], encabezado: dict) -> None:
         cantidad_compartidas = len(COLUMNAS_COMPARTIDAS)
         cantidad_columnas = cantidad_compartidas + len(datos) * len(COLUMNAS_COTIZACION)
 
@@ -173,7 +203,7 @@ class GeneradorExcelDesgloseUnidades:
             hoja, fila_grupos, 1, cantidad_compartidas, 'Unidades', COLORES_GRUPO[0]
         )
 
-        for indice, (cotizacion, _, _, _, _) in enumerate(datos):
+        for indice, detalle in enumerate(datos):
             inicio = cantidad_compartidas + 1 + indice * len(COLUMNAS_COTIZACION)
             fin = inicio + len(COLUMNAS_COTIZACION) - 1
             escribir_grupo(
@@ -181,7 +211,7 @@ class GeneradorExcelDesgloseUnidades:
                 fila_grupos,
                 inicio,
                 fin,
-                cotizacion.company.nombre.upper(),
+                detalle.cotizacion.company.nombre.upper(),
                 COLORES_GRUPO[(indice + 1) % len(COLORES_GRUPO)],
             )
 
@@ -192,12 +222,12 @@ class GeneradorExcelDesgloseUnidades:
         for columna, texto in enumerate(encabezados, start=1):
             escribir_encabezado(hoja, fila_encabezados, columna, texto)
 
-        unidades = datos[0][2] if datos else []
+        unidades = datos[0].desglose if datos else []
         fila = fila_encabezados + 1
 
         for indice, unidad in enumerate(unidades):
-            filas_cotizacion = [desglose[indice] for _, _, desglose, _, _ in datos]
-            self.__escribir_fila_unidad(hoja, fila + indice, unidad, filas_cotizacion, indice)
+            filas_opcion = [detalle.desglose[indice] for detalle in datos]
+            self.__escribir_fila_unidad(hoja, fila + indice, unidad, filas_opcion, indice)
 
         fila_totales = fila + len(unidades)
         self.__escribir_fila_totales(hoja, fila_totales, datos)
@@ -211,7 +241,7 @@ class GeneradorExcelDesgloseUnidades:
         hoja,
         fila: int,
         unidad: DesgloseUnidad,
-        filas_cotizacion: list[DesgloseUnidad],
+        filas_opcion: list[DesgloseUnidad],
         indice: int,
     ) -> None:
         relleno = 'F7F9FC' if indice % 2 == 0 else None
@@ -221,26 +251,26 @@ class GeneradorExcelDesgloseUnidades:
         escribir_celda(hoja, fila, 3, unidad.prorrateo_pago, FORMATO_PRORRATEO, color_relleno=relleno)
 
         columna = len(COLUMNAS_COMPARTIDAS) + 1
-        for fila_cotizacion in filas_cotizacion:
+        for fila_opcion in filas_opcion:
             escribir_celda(
                 hoja, fila, columna,
-                fila_cotizacion.prima_bruta,
+                fila_opcion.prima_bruta,
                 FORMATO_MONTO_UF, color_relleno=relleno,
             )
             escribir_celda(
                 hoja, fila, columna + 1,
-                fila_cotizacion.valor_cuota_uf,
+                fila_opcion.valor_cuota_uf,
                 FORMATO_MONTO_UF, color_relleno=relleno,
             )
             escribir_celda(
                 hoja, fila, columna + 2,
-                fila_cotizacion.valor_cuota_pesos,
+                fila_opcion.valor_cuota_pesos,
                 FORMATO_MONTO_CLP, color_relleno=relleno,
             )
             columna += len(COLUMNAS_COTIZACION)
 
     def __escribir_fila_totales(self, hoja, fila: int, datos: list[DetalleDesglose]) -> None:
-        unidades = datos[0][2] if datos else []
+        unidades = datos[0].desglose if datos else []
 
         escribir_celda(hoja, fila, 1, ETIQUETA_TOTALES, negrita=True, color_relleno=COLOR_TOTAL)
         escribir_celda(
@@ -253,17 +283,17 @@ class GeneradorExcelDesgloseUnidades:
         )
 
         columna = len(COLUMNAS_COMPARTIDAS) + 1
-        for _, _, desglose, _, _ in datos:
+        for detalle in datos:
             escribir_celda(
-                hoja, fila, columna, sum(u.prima_bruta for u in desglose),
+                hoja, fila, columna, sum(u.prima_bruta for u in detalle.desglose),
                 FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_TOTAL,
             )
             escribir_celda(
-                hoja, fila, columna + 1, sum(u.valor_cuota_uf or 0.0 for u in desglose),
+                hoja, fila, columna + 1, sum(u.valor_cuota_uf or 0.0 for u in detalle.desglose),
                 FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_TOTAL,
             )
             escribir_celda(
-                hoja, fila, columna + 2, sum(u.valor_cuota_pesos or 0 for u in desglose),
+                hoja, fila, columna + 2, sum(u.valor_cuota_pesos or 0 for u in detalle.desglose),
                 FORMATO_MONTO_CLP, negrita=True, color_relleno=COLOR_TOTAL,
             )
             columna += len(COLUMNAS_COTIZACION)
@@ -277,17 +307,17 @@ class GeneradorExcelDesgloseUnidades:
             )
 
         columna = len(COLUMNAS_COMPARTIDAS) + 1
-        for _, totales, _, cuota_referencia_uf, cuota_referencia_pesos in datos:
+        for detalle in datos:
             escribir_celda(
-                hoja, fila, columna, totales.prima_bruta,
+                hoja, fila, columna, detalle.totales.prima_bruta,
                 FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
             )
             escribir_celda(
-                hoja, fila, columna + 1, cuota_referencia_uf,
+                hoja, fila, columna + 1, detalle.cuota_referencia_uf,
                 FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
             )
             escribir_celda(
-                hoja, fila, columna + 2, cuota_referencia_pesos,
+                hoja, fila, columna + 2, detalle.cuota_referencia_pesos,
                 FORMATO_MONTO_CLP, negrita=True, color_relleno=COLOR_REFERENCIA,
             )
             columna += len(COLUMNAS_COTIZACION)

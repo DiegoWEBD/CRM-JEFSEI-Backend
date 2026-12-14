@@ -6,7 +6,10 @@ from app.main import app
 from app.aplicacion.solicitud_cotizacion.dto.contadores_panel_cotizaciones import (
     ContadoresPanelCotizaciones,
 )
-from app.aplicacion.solicitud_cotizacion.dto.cotizacion_resumen import CotizacionResumen
+from app.aplicacion.solicitud_cotizacion.dto.cotizacion_resumen import (
+    CotizacionResumen,
+    OpcionCotizacionResumen,
+)
 from app.aplicacion.solicitud_cotizacion.dto.fila_panel_cotizaciones import (
     FilaPanelCotizaciones,
 )
@@ -49,8 +52,13 @@ def _fila(id_solicitud: int = 1) -> FilaPanelCotizaciones:
             CotizacionResumen(
                 id=11,
                 company='Company',
-                prima_neta=10.0,
-                prima_bruta=11.9,
+                opciones=[
+                    OpcionCotizacionResumen(
+                        tipo_cobertura='incendio_sismo',
+                        prima_neta=10.0,
+                        prima_bruta=11.9,
+                    )
+                ],
                 fecha_vencimiento='2026-12-01T00:00:00',
                 estado='VIGENTE',
             )

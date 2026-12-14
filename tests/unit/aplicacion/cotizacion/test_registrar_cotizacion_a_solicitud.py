@@ -3,6 +3,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.aplicacion.archivo.servicios.servicio_archivos import ServicioArchivos
+from app.aplicacion.cotizacion.dto.datos_opcion_cotizacion import DatosOpcionCotizacion
+from app.dominio.cotizacion.opcion_cobertura import INCENDIO_SISMO
 from app.aplicacion.cotizacion.use_cases.registrar_cotizacion_a_solicitud import (
     RegistrarCotizacionASolicitudUseCase,
 )
@@ -23,6 +25,7 @@ def _use_case(existe_solicitud=True, puede_registrar=True, proceso=None):
     repo_companies = MagicMock()
     repo_solicitudes = MagicMock()
     repo_solicitudes.existe_solicitud.return_value = existe_solicitud
+    repo_solicitudes.buscar.return_value = MagicMock(tipo='unidades')
     repo_cotizaciones = MagicMock()
     authorization = MagicMock()
     authorization.usuario_puede_registrar_cotizacion.return_value = puede_registrar
@@ -48,14 +51,17 @@ EJECUTAR_ARGS = dict(
     rut_usuario='99999999-9',
     id_solicitud=3,
     monto_total_asegurado=1000.0,
-    asistencia_afecta=0.0,
-    asistencia_excenta=0.0,
     id_company=1,
     fecha_emision='2026-01-01T00:00:00',
     fecha_vencimiento='2027-01-01T00:00:00',
-    tipo='prima',
-    prima_afecta=100.0,
-    prima_excenta=50.0,
+    opciones=[
+        DatosOpcionCotizacion(
+            tipo_cobertura=INCENDIO_SISMO,
+            modo='prima',
+            prima_afecta=100.0,
+            prima_excenta=50.0,
+        )
+    ],
 )
 
 

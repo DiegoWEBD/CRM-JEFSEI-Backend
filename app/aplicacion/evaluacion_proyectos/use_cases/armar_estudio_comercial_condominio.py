@@ -15,6 +15,7 @@ from app.dominio.proceso_comercial.repositorio_procesos_comerciales import Repos
 from app.dominio.solicitud_cotizacion.repositorio_solicitudes_cotizacion import RepositorioSolicitudesCotizacion
 from app.dominio.usuario.usuario import Usuario
 from app.dominio.estudio_comercial.detalle_estudio_comercial.detalle_estudio_comercial import DetalleEstudioComercial
+from app.dominio.cotizacion.opcion_cobertura import OpcionCobertura
 from app.dominio.cotizacion.servicio_calculo_primas import ServicioCalculoPrimas
 from app.dominio.cotizacion.servicio_calculo_valor_cuota import ServicioCalculoValorCuota
 from app.dominio.prospecto.repositorio_prospectos import RepositorioProspectos
@@ -259,14 +260,16 @@ class ArmarEstudioComercialCondominioUseCase:
             detalles_seccion: list[DetalleEstudioComercial] = []
 
             for cotizacion in cotizaciones:
-                detalle = self.__detalle_estudio(
-                    cotizacion=cotizacion,
-                    monto_asegurado=seccion.monto_asegurado,
-                    porcentaje_infraseguro=0,
-                    cantidad_cuotas=cantidad_cuotas
-                )
+                for opcion in cotizacion.opciones:
+                    detalle = self.__detalle_estudio(
+                        cotizacion=cotizacion,
+                        opcion=opcion,
+                        monto_asegurado=seccion.monto_asegurado,
+                        porcentaje_infraseguro=0,
+                        cantidad_cuotas=cantidad_cuotas
+                    )
 
-                detalles_seccion.append(detalle)
+                    detalles_seccion.append(detalle)
 
             seccion_estudio = SeccionEstudioComercial(
                 titulo=seccion.titulo,
@@ -314,49 +317,54 @@ class ArmarEstudioComercialCondominioUseCase:
         detalles_monto_asegurado_sugerido: list[DetalleEstudioComercial] = []
 
         for cotizacion in cotizaciones:
+            for opcion in cotizacion.opciones:
 
-            # Monto asegurado sugerido
-            detalle_monto_asegurado_sugerido = self.__detalle_estudio(
-                cotizacion=cotizacion,
-                monto_asegurado=monto_asegurado_sugerido,
-                porcentaje_infraseguro=0,
-                cantidad_cuotas=cantidad_cuotas
-            )
-
-            detalles_monto_asegurado_sugerido.append(detalle_monto_asegurado_sugerido)
-
-            # Monto asegurado actual
-            if monto_asegurado_actual is not None and infraseguro_actual is not None:
-                detalle_monto_asegurado_actual = self.__detalle_estudio(
+                # Monto asegurado sugerido
+                detalle_monto_asegurado_sugerido = self.__detalle_estudio(
                     cotizacion=cotizacion,
-                    monto_asegurado=monto_asegurado_actual,
-                    porcentaje_infraseguro=infraseguro_actual,
+                    opcion=opcion,
+                    monto_asegurado=monto_asegurado_sugerido,
+                    porcentaje_infraseguro=0,
                     cantidad_cuotas=cantidad_cuotas
                 )
 
-                detalles_monto_asegurado_actual.append(detalle_monto_asegurado_actual)
+                detalles_monto_asegurado_sugerido.append(detalle_monto_asegurado_sugerido)
 
-            # Monto asegurado primer ejemplo infraseguro
-            if monto_asegurado_primer_ejemplo is not None and infraseguro_primer_ejemplo is not None:
-                detalle_monto_asegurado_primer_ejemplo = self.__detalle_estudio(
-                    cotizacion=cotizacion,
-                    monto_asegurado=monto_asegurado_primer_ejemplo,
-                    porcentaje_infraseguro=infraseguro_primer_ejemplo,
-                    cantidad_cuotas=cantidad_cuotas
-                )
+                # Monto asegurado actual
+                if monto_asegurado_actual is not None and infraseguro_actual is not None:
+                    detalle_monto_asegurado_actual = self.__detalle_estudio(
+                        cotizacion=cotizacion,
+                        opcion=opcion,
+                        monto_asegurado=monto_asegurado_actual,
+                        porcentaje_infraseguro=infraseguro_actual,
+                        cantidad_cuotas=cantidad_cuotas
+                    )
 
-                detalles_monto_asegurado_primer_ejemplo.append(detalle_monto_asegurado_primer_ejemplo)
+                    detalles_monto_asegurado_actual.append(detalle_monto_asegurado_actual)
 
-            # Monto asegurado segundo ejemplo infraseguro
-            if monto_asegurado_segundo_ejemplo is not None and infraseguro_segundo_ejemplo is not None:
-                detalle_monto_asegurado_segundo_ejemplo = self.__detalle_estudio(
-                    cotizacion=cotizacion,
-                    monto_asegurado=monto_asegurado_segundo_ejemplo,
-                    porcentaje_infraseguro=infraseguro_segundo_ejemplo,
-                    cantidad_cuotas=cantidad_cuotas
-                )
+                # Monto asegurado primer ejemplo infraseguro
+                if monto_asegurado_primer_ejemplo is not None and infraseguro_primer_ejemplo is not None:
+                    detalle_monto_asegurado_primer_ejemplo = self.__detalle_estudio(
+                        cotizacion=cotizacion,
+                        opcion=opcion,
+                        monto_asegurado=monto_asegurado_primer_ejemplo,
+                        porcentaje_infraseguro=infraseguro_primer_ejemplo,
+                        cantidad_cuotas=cantidad_cuotas
+                    )
 
-                detalles_monto_asegurado_segundo_ejemplo.append(detalle_monto_asegurado_segundo_ejemplo)
+                    detalles_monto_asegurado_primer_ejemplo.append(detalle_monto_asegurado_primer_ejemplo)
+
+                # Monto asegurado segundo ejemplo infraseguro
+                if monto_asegurado_segundo_ejemplo is not None and infraseguro_segundo_ejemplo is not None:
+                    detalle_monto_asegurado_segundo_ejemplo = self.__detalle_estudio(
+                        cotizacion=cotizacion,
+                        opcion=opcion,
+                        monto_asegurado=monto_asegurado_segundo_ejemplo,
+                        porcentaje_infraseguro=infraseguro_segundo_ejemplo,
+                        cantidad_cuotas=cantidad_cuotas
+                    )
+
+                    detalles_monto_asegurado_segundo_ejemplo.append(detalle_monto_asegurado_segundo_ejemplo)
 
 
         self.__renderizar_detalles_docx(detalles_monto_asegurado_actual, cantidad_unidades, 'detalles_monto_asegurado_actual', valor_uf)
@@ -365,23 +373,24 @@ class ArmarEstudioComercialCondominioUseCase:
         self.__renderizar_detalles_docx(detalles_monto_asegurado_sugerido, cantidad_unidades, 'detalles_monto_asegurado_sugerido', valor_uf)
 
     
-    def __detalle_estudio(
+    def __detalle_estudio( 
         self, 
         cotizacion: Cotizacion, 
+        opcion: OpcionCobertura,
         monto_asegurado: float, 
         porcentaje_infraseguro: float,
         cantidad_cuotas: int
     ) -> DetalleEstudioComercial:
 
-        tasa_afecta = cotizacion.tasa_afecta
-        tasa_excenta = cotizacion.tasa_excenta
-        tasa_politica = cotizacion.tasa_politica
+        tasa_afecta = opcion.tasa_afecta
+        tasa_excenta = opcion.tasa_excenta
+        tasa_politica = opcion.tasa_politica
 
         prima_afecta = ServicioCalculoPrimas.calcular_prima_afecta(
-            monto_asegurado, tasa_afecta, tasa_politica, cotizacion.asistencia_afecta
+            monto_asegurado, tasa_afecta, tasa_politica, opcion.asistencia_afecta
         )
         prima_excenta = ServicioCalculoPrimas.calcular_prima_excenta(
-            monto_asegurado, tasa_excenta, cotizacion.asistencia_excenta
+            monto_asegurado, tasa_excenta, opcion.asistencia_excenta
         )
         iva_prima_afecta = ServicioCalculoPrimas.calcular_iva_prima_afecta(prima_afecta)
         prima_neta = ServicioCalculoPrimas.calcular_prima_neta(prima_afecta, prima_excenta)
@@ -397,12 +406,26 @@ class ArmarEstudioComercialCondominioUseCase:
 
         return DetalleEstudioComercial(
             cotizacion=cotizacion,
+            opcion=opcion,
             monto_asegurado=monto_asegurado,
             porcentaje_infraseguro=porcentaje_infraseguro,
             prima_neta=prima_neta,
             prima_bruta=prima_bruta,
             valor_cuota=valor_cuota
         )
+
+    @staticmethod
+    def __nombre_company_con_opcion(detalle: DetalleEstudioComercial) -> str:
+        """Nombre de la compañía con la opción de cobertura, si aplica.
+
+        Para la opción `general` no se agrega sufijo, para no cambiar el
+        formato de las líneas de negocio que ya se muestran sin etiqueta.
+        """
+
+        nombre = detalle.cotizacion.company.nombre.upper()
+        etiqueta = detalle.opcion.etiqueta
+
+        return f'{nombre} · {etiqueta}' if etiqueta else nombre
 
     def __renderizar_secciones_docx(self, secciones: list[SeccionEstudioComercial] | None, valor_uf: float):
 
@@ -437,7 +460,7 @@ class ArmarEstudioComercialCondominioUseCase:
 
                 detalles_seccion.append({
                     'logo': logo,
-                    'nombre_company': detalle.cotizacion.company.nombre.upper(),
+                    'nombre_company': self.__nombre_company_con_opcion(detalle),
                     'monto_asegurado': convertir_numero_a_formato_chileno(detalle.monto_asegurado),
                     'prima_anual': convertir_numero_a_formato_chileno(detalle.prima_bruta),
                     'valor_cuota_uf': convertir_numero_a_formato_chileno(detalle.valor_cuota),
@@ -474,7 +497,7 @@ class ArmarEstudioComercialCondominioUseCase:
 
             datos_detalles.append({
                 'logo': logo,
-                'nombre_company': detalle.cotizacion.company.nombre.upper(),
+                'nombre_company': self.__nombre_company_con_opcion(detalle),
                 'monto_asegurado': convertir_numero_a_formato_chileno(detalle.monto_asegurado),
                 'prima_anual': convertir_numero_a_formato_chileno(detalle.prima_bruta),
                 'valor_cuota_uf': convertir_numero_a_formato_chileno(detalle.valor_cuota),

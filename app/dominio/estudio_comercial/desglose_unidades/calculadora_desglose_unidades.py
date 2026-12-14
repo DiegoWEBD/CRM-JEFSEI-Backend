@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from app.dominio.cotizacion.cotizacion import Cotizacion
+from app.dominio.cotizacion.opcion_cobertura import OpcionCobertura
 from app.dominio.cotizacion.servicio_calculo_primas import ServicioCalculoPrimas
 from app.dominio.cotizacion.servicio_calculo_valor_cuota import ServicioCalculoValorCuota
 from app.dominio.estudio_comercial.desglose_unidades.desglose_unidad import DesgloseUnidad
@@ -19,25 +20,30 @@ class CalculadoraDesgloseUnidades:
     """
 
     @staticmethod
-    def calcular_totales(cotizacion: Cotizacion, monto_base: float | None = None) -> TotalesPrima:
-        """Primer cálculo: primas totales de la cotización a partir de sus tasas.
+    def calcular_totales(
+        cotizacion: Cotizacion,
+        opcion: OpcionCobertura,
+        monto_base: float | None = None,
+    ) -> TotalesPrima:
+        """Primer cálculo: primas totales de una opción de cobertura.
 
-        Si no se indica un monto base, se usa el monto total por el que se cotizó.
+        Las tasas y asistencias salen de la opción; el monto asegurado, de la
+        cotización (salvo que se indique otro monto base).
         """
 
         monto_asegurado = cotizacion.monto_total_asegurado if monto_base is None else monto_base
 
         prima_afecta = ServicioCalculoPrimas.calcular_prima_afecta(
             monto_asegurado,
-            cotizacion.tasa_afecta,
-            cotizacion.tasa_politica,
-            cotizacion.asistencia_afecta,
+            opcion.tasa_afecta,
+            opcion.tasa_politica,
+            opcion.asistencia_afecta,
         )
 
         prima_excenta = ServicioCalculoPrimas.calcular_prima_excenta(
             monto_asegurado,
-            cotizacion.tasa_excenta,
-            cotizacion.asistencia_excenta,
+            opcion.tasa_excenta,
+            opcion.asistencia_excenta,
         )
         prima_iva = ServicioCalculoPrimas.calcular_iva_prima_afecta(prima_afecta)
         prima_neta = ServicioCalculoPrimas.calcular_prima_neta(prima_afecta, prima_excenta)
@@ -67,12 +73,13 @@ class CalculadoraDesgloseUnidades:
     @staticmethod
     def calcular_desglose_unidades(
         cotizacion: Cotizacion,
+        opcion: OpcionCobertura,
         desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
         cantidad_cuotas: int,
         factores_cuotas: list[FactorCuotasCompany],
         valor_uf: float,
     ) -> list[DesgloseUnidad]:
-        """Reparte la prima de la cotización entre las unidades.
+        """Reparte la prima de una opción de cobertura entre las unidades.
 
         El cálculo de primas se hace una única vez sobre el monto asegurado
         total de las unidades activas (la suma de sus montos asegurados: el
@@ -89,7 +96,7 @@ class CalculadoraDesgloseUnidades:
         """
 
         total_asegurado = CalculadoraDesgloseReconstruccion.total_monto_asegurado(desglose_reconstruccion)
-        totales = CalculadoraDesgloseUnidades.calcular_totales(cotizacion, monto_base=total_asegurado)
+        totales = CalculadoraDesgloseUnidades.calcular_totales(cotizacion, opcion, monto_base=total_asegurado)
 
         return [
             CalculadoraDesgloseUnidades.calcular_desglose_unidad_pago(

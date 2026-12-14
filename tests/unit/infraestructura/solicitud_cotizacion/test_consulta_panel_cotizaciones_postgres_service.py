@@ -51,6 +51,13 @@ FILA_DB = {
             'company': 'Company',
             'prima_neta': 10.0,
             'prima_bruta': 11.9,
+            'opciones': [
+                {
+                    'tipo_cobertura': 'incendio_sismo',
+                    'prima_neta': 10.0,
+                    'prima_bruta': 11.9,
+                }
+            ],
             'fecha_vencimiento': '2026-12-01T00:00:00',
             'estado': 'VIGENTE',
         }
@@ -78,6 +85,8 @@ class TestConsultaPanelCotizacionesListar:
         assert filas[0].cliente == 'Condominio Las Torres'
         assert filas[0].cotizaciones[0].company == 'Company'
         assert filas[0].cotizaciones[0].estado == 'VIGENTE'
+        assert filas[0].cotizaciones[0].opciones[0].tipo_cobertura == 'incendio_sismo'
+        assert filas[0].cotizaciones[0].opciones[0].prima_neta == 10.0
 
         assert cursor.execute.call_count == 2
         sql_total = _sql_de(cursor.execute.call_args_list[0])

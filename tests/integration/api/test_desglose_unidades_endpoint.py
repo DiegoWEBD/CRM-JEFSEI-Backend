@@ -7,9 +7,13 @@ from openpyxl import load_workbook
 
 from app.main import app
 from app.aplicacion.evaluacion_proyectos.use_cases.generar_desglose_unidades import GenerarDesgloseUnidadesUseCase
+from app.dominio.cotizacion.opcion_cobertura import INCENDIO_SISMO, OpcionCobertura
 from app.dominio.estudio_comercial.desglose_unidades.desglose_unidad import DesgloseUnidad
 from app.dominio.estudio_comercial.desglose_unidades.totales_prima import TotalesPrima
-from app.infraestructura.estudio_comercial_condominio.generador_excel_desglose_unidades import GeneradorExcelDesgloseUnidades
+from app.infraestructura.estudio_comercial_condominio.generador_excel_desglose_unidades import (
+    DetalleDesglose,
+    GeneradorExcelDesgloseUnidades,
+)
 from app.presentacion.api.auth.dependencias.get_current_user import get_current_user
 from app.presentacion.api.estudio_comercial.deps import get_generar_desglose_unidades_use_case
 from tests.integration.api.conftest_api import *  # noqa: F401,F403
@@ -70,8 +74,19 @@ def _datos_desglose():
     cotizacion.id = 7
     cotizacion.company.nombre = 'Company'
 
-    # (cotizacion, totales de referencia, desglose, cuota referencia UF, cuota referencia CLP)
-    return [(cotizacion, totales, desglose, 218.62, 8307560)]
+    opcion = MagicMock(spec=OpcionCobertura)
+    opcion.tipo_cobertura = INCENDIO_SISMO
+
+    return [
+        DetalleDesglose(
+            cotizacion=cotizacion,
+            opcion=opcion,
+            totales=totales,
+            desglose=desglose,
+            cuota_referencia_uf=218.62,
+            cuota_referencia_pesos=8307560,
+        )
+    ]
 
 
 def _encabezado():
@@ -169,7 +184,7 @@ class TestGenerarDesgloseUnidadesEndpoint:
         assert hoja_prorrateo['A6'].value == 'Depto 1'
         assert hoja_prorrateo['A7'].value == 'TOTAL'
 
-        hoja_desglose = libro['Desglose cotizaciones']
+        hoja_desglose = libro['Incendio + Sismo']
         assert [celda.value for celda in hoja_desglose[6]] == [
             'Unidad', 'Monto asegurado (UF)', 'Prorrateo por monto asegurado',
             'Prima bruta (UF)', 'Valor cuota (UF)', 'Valor cuota (CLP)',

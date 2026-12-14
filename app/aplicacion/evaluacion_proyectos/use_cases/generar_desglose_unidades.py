@@ -111,12 +111,9 @@ class GenerarDesgloseUnidadesUseCase:
 
         cotizaciones = self.__buscar_cotizaciones(ids_cotizacion, id_solicitud)
 
-        datos = [
-            self.__detalle_cotizacion(
-                cotizacion, desglose_reconstruccion, cantidad_cuotas, valor_uf
-            )
-            for cotizacion in cotizaciones
-        ]
+        datos: list[DetalleDesglose] = []
+        for cotizacion in cotizaciones:
+            datos.extend(self.__detalles_cotizacion(cotizacion, desglose_reconstruccion, cantidad_cuotas, valor_uf))
 
         encabezado = self.__encabezado(solicitud, proceso, desglose_reconstruccion, total_asegurado, cantidad_cuotas, valor_uf)
 
@@ -140,35 +137,54 @@ class GenerarDesgloseUnidadesUseCase:
 
         return cotizaciones
 
-    def __detalle_cotizacion(
+    def __detalles_cotizacion(
         self,
         cotizacion: Cotizacion,
         desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
         cantidad_cuotas: int,
         valor_uf: float,
-    ) -> DetalleDesglose:
+    ) -> list[DetalleDesglose]:
+        """Un desglose por cada opción de cobertura de la cotización.
+
+        Las opciones de una misma cotización se consideran alternativas
+        entre sí, así que cada una genera su propio bloque en el Excel.
+        """
+
         factores_cuotas = self.repositorio_company_seguros.obtener_factores_cuotas(cotizacion.company.id)
 
-        totales = CalculadoraDesgloseUnidades.calcular_totales(cotizacion)
-        desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
-            cotizacion,
-            desglose_reconstruccion,
-            cantidad_cuotas,
-            factores_cuotas,
-            valor_uf,
-        )
-        # El desglose por unidad solo incluye las unidades no descartadas
-        desglose = [unidad for unidad in desglose if not unidad.descartada]
+        detalles: list[DetalleDesglose] = []
 
-        # Cuota de la cotización completa, como fila de referencia del Excel
-        cuota_referencia_uf = ServicioCalculoValorCuota.calcular_valor_cuota(
-            totales.prima_bruta, cantidad_cuotas, factores_cuotas
-        )
-        cuota_referencia_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(
-            cuota_referencia_uf, valor_uf
-        )
+        for opcion in cotizacion.opciones:
+            totales = CalculadoraDesgloseUnidades.calcular_totales(cotizacion, opcion)
+            desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
+                cotizacion,
+                opcion,
+                desglose_reconstruccion,
+                cantidad_cuotas,
+                factores_cuotas,
+                valor_uf,
+            )
+            # El desglose por unidad solo incluye las unidades no descartadas
+            desglose = [unidad for unidad in desglose if not unidad.descartada]
 
-        return cotizacion, totales, desglose, cuota_referencia_uf, cuota_referencia_pesos
+            # Cuota de la opción completa, como fila de referencia del Excel
+            cuota_referencia_uf = ServicioCalculoValorCuota.calcular_valor_cuota(
+                totales.prima_bruta, cantidad_cuotas, factores_cuotas
+            )
+            cuota_referencia_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(
+                cuota_referencia_uf, valor_uf
+            )
+
+            detalles.append(DetalleDesglose(
+                cotizacion=cotizacion,
+                opcion=opcion,
+                totales=totales,
+                desglose=desglose,
+                cuota_referencia_uf=cuota_referencia_uf,
+                cuota_referencia_pesos=cuota_referencia_pesos,
+            ))
+
+        return detalles
 
     def __encabezado(
         self,

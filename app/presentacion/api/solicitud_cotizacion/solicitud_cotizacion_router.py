@@ -1,8 +1,11 @@
+import json
 import math
 import os
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
+from app.aplicacion.cotizacion.dto.datos_opcion_cotizacion import DatosOpcionCotizacion
 from app.aplicacion.cotizacion.use_cases.actualizar_cotizacion import ActualizarCotizacionUseCase
 from app.aplicacion.cotizacion.use_cases.eliminar_cotizacion import EliminarCotizacionUseCase
 from app.aplicacion.cotizacion.use_cases.obtener_cotizaciones_por_solicitud import ObtenerCotizacionesPorSolicitudUseCase
@@ -21,6 +24,7 @@ from app.dominio.cotizacion.repositorio_cotizaciones import RepositorioCotizacio
 from app.dominio.usuario.usuario import Usuario
 from app.infraestructura.cotizacion.adaptadores.cotizacion_json_adapter import CotizacionJsonAdapter
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
+from app.presentacion.api.cotizacion.dto.cotizacion_json import OpcionCotizacionRequest
 from app.presentacion.api.cotizacion.dependencias.deps import (
     get_actualizar_cotizacion_use_case,
     get_eliminar_cotizacion_use_case,
@@ -39,6 +43,62 @@ from app.dominio.estudio_comercial.estudio_comercial_condominio.repositorio_estu
 
 
 router = APIRouter(prefix='/solicitudes-cotizacion', tags=['SolicitudesCotizacion'])
+
+
+def _parsear_opciones(opciones: str) -> list[DatosOpcionCotizacion]:
+    """Convierte el campo `opciones` (JSON) en las opciones de cobertura.
+
+    Valida la forma de cada opción y el modo de cotización (tasa o prima).
+    La regla de tipos según el tipo de solicitud la valida la capa de
+    aplicación, porque necesita la solicitud.
+    """
+
+    try:
+        crudas = json.loads(opciones)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail='El campo opciones debe ser un JSON válido')
+
+    if not isinstance(crudas, list) or not crudas:
+        raise HTTPException(status_code=400, detail='Debe enviar al menos una opción de cobertura')
+
+    datos_opciones: list[DatosOpcionCotizacion] = []
+
+    for cruda in crudas:
+        try:
+            opcion = OpcionCotizacionRequest(**cruda)
+        except (ValidationError, TypeError):
+            raise HTTPException(status_code=400, detail='La forma de una opción de cobertura no es válida')
+
+        if opcion.modo == 'tasa':
+            if opcion.tasa_afecta is None or opcion.tasa_excenta is None or opcion.tasa_politica is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f'La opción {opcion.tipo_cobertura} en modo "tasa" requiere tasa_afecta, tasa_excenta y tasa_politica',
+                )
+        elif opcion.modo == 'prima':
+            if opcion.prima_afecta is None or opcion.prima_excenta is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f'La opción {opcion.tipo_cobertura} en modo "prima" requiere prima_afecta y prima_excenta',
+                )
+        else:
+            raise HTTPException(status_code=400, detail='El modo debe ser "tasa" o "prima"')
+
+        datos_opciones.append(
+            DatosOpcionCotizacion(
+                tipo_cobertura=opcion.tipo_cobertura,
+                modo=opcion.modo,
+                tasa_afecta=opcion.tasa_afecta or 0.0,
+                tasa_excenta=opcion.tasa_excenta or 0.0,
+                tasa_politica=opcion.tasa_politica or 0.0,
+                prima_afecta=opcion.prima_afecta or 0.0,
+                prima_excenta=opcion.prima_excenta or 0.0,
+                asistencia_afecta=opcion.asistencia_afecta,
+                asistencia_excenta=opcion.asistencia_excenta,
+            )
+        )
+
+    return datos_opciones
 
 @router.get('/', status_code=status.HTTP_200_OK)
 def obtener_solicitudes(
@@ -193,15 +253,8 @@ def descargar_archivo_cotizacion(
 @router.post('/{id}/cotizaciones', status_code=status.HTTP_201_CREATED)
 def registrar_cotizacion_a_solicitud(
     id: int,
-    tipo: str = Form(...),
     monto_total_asegurado: float = Form(...),
-    tasa_afecta: float | None = Form(None),
-    tasa_excenta: float | None = Form(None),
-    tasa_politica: float | None = Form(None),
-    prima_afecta: float | None = Form(None),
-    prima_excenta: float | None = Form(None),
-    asistencia_afecta: float = Form(...),
-    asistencia_excenta: float = Form(...),
+    opciones: str = Form(...),
     id_company: int = Form(...),
     fecha_emision: str = Form(...),
     fecha_vencimiento: str = Form(...),
@@ -209,15 +262,7 @@ def registrar_cotizacion_a_solicitud(
     usuario: Usuario = Depends(permisos_requeridos('CARGAR_COTIZACIONES')),
     use_case: RegistrarCotizacionASolicitudUseCase = Depends(get_registrar_cotizacion_a_solicitud_use_case)
 ):
-    if tipo not in ('tasa', 'prima'):
-        raise HTTPException(status_code=400, detail='Tipo debe ser "tasa" o "prima"')
-
-    if tipo == 'tasa':
-        if tasa_afecta is None or tasa_excenta is None or tasa_politica is None:
-            raise HTTPException(status_code=400, detail='Cuando tipo es "tasa", se requieren tasa_afecta, tasa_excenta y tasa_politica')
-    else:
-        if prima_afecta is None or prima_excenta is None:
-            raise HTTPException(status_code=400, detail='Cuando tipo es "prima", se requieren prima_afecta y prima_excenta')
+    datos_opciones = _parsear_opciones(opciones)
 
     nombre_archivo = None
     contenido_archivo = None
@@ -235,17 +280,10 @@ def registrar_cotizacion_a_solicitud(
         rut_usuario=usuario.rut,
         id_solicitud=id,
         monto_total_asegurado=monto_total_asegurado,
-        asistencia_afecta=asistencia_afecta,
-        asistencia_excenta=asistencia_excenta,
         id_company=id_company,
         fecha_emision=fecha_emision,
         fecha_vencimiento=fecha_vencimiento,
-        tipo=tipo,
-        tasa_afecta=tasa_afecta,
-        tasa_excenta=tasa_excenta,
-        tasa_politica=tasa_politica,
-        prima_afecta=prima_afecta,
-        prima_excenta=prima_excenta,
+        opciones=datos_opciones,
         contenido_archivo=contenido_archivo,
     )
 
@@ -258,15 +296,8 @@ def registrar_cotizacion_a_solicitud(
 def actualizar_cotizacion(
     id_solicitud: int,
     id_cotizacion: int,
-    tipo: str = Form(...),
     monto_total_asegurado: float = Form(...),
-    tasa_afecta: float | None = Form(None),
-    tasa_excenta: float | None = Form(None),
-    tasa_politica: float | None = Form(None),
-    prima_afecta: float | None = Form(None),
-    prima_excenta: float | None = Form(None),
-    asistencia_afecta: float = Form(...),
-    asistencia_excenta: float = Form(...),
+    opciones: str = Form(...),
     id_company: int = Form(...),
     fecha_emision: str = Form(...),
     fecha_vencimiento: str = Form(...),
@@ -275,15 +306,7 @@ def actualizar_cotizacion(
     usuario: Usuario = Depends(permisos_requeridos('ACTUALIZAR_COTIZACION')),
     use_case: ActualizarCotizacionUseCase = Depends(get_actualizar_cotizacion_use_case)
 ):
-    if tipo not in ('tasa', 'prima'):
-        raise HTTPException(status_code=400, detail='Tipo debe ser "tasa" o "prima"')
-
-    if tipo == 'tasa':
-        if tasa_afecta is None or tasa_excenta is None or tasa_politica is None:
-            raise HTTPException(status_code=400, detail='Cuando tipo es "tasa", se requieren tasa_afecta, tasa_excenta y tasa_politica')
-    else:
-        if prima_afecta is None or prima_excenta is None:
-            raise HTTPException(status_code=400, detail='Cuando tipo es "prima", se requieren prima_afecta y prima_excenta')
+    datos_opciones = _parsear_opciones(opciones)
 
     contenido_archivo = None
 
@@ -301,17 +324,10 @@ def actualizar_cotizacion(
         id_solicitud=id_solicitud,
         rut_usuario=usuario.rut,
         monto_total_asegurado=monto_total_asegurado,
-        asistencia_afecta=asistencia_afecta,
-        asistencia_excenta=asistencia_excenta,
         id_company=id_company,
         fecha_emision=fecha_emision,
         fecha_vencimiento=fecha_vencimiento,
-        tipo=tipo,
-        tasa_afecta=tasa_afecta,
-        tasa_excenta=tasa_excenta,
-        tasa_politica=tasa_politica,
-        prima_afecta=prima_afecta,
-        prima_excenta=prima_excenta,
+        opciones=datos_opciones,
         contenido_archivo=contenido_archivo,
         eliminar_archivo=eliminar_archivo.lower() == 'true',
     )

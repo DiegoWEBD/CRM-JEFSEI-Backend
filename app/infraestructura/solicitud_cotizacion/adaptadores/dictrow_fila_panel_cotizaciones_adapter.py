@@ -1,6 +1,9 @@
 from psycopg.rows import DictRow
 
-from app.aplicacion.solicitud_cotizacion.dto.cotizacion_resumen import CotizacionResumen
+from app.aplicacion.solicitud_cotizacion.dto.cotizacion_resumen import (
+    CotizacionResumen,
+    OpcionCotizacionResumen,
+)
 from app.aplicacion.solicitud_cotizacion.dto.fila_panel_cotizaciones import (
     FilaPanelCotizaciones,
 )
@@ -32,8 +35,14 @@ class DictRowFilaPanelCotizacionesAdapter:
                 CotizacionResumen(
                     id=cotizacion['id'],
                     company=cotizacion['company'],
-                    prima_neta=cotizacion['prima_neta'],
-                    prima_bruta=cotizacion['prima_bruta'],
+                    opciones=[
+                        OpcionCotizacionResumen(
+                            tipo_cobertura=opcion['tipo_cobertura'],
+                            prima_neta=opcion['prima_neta'],
+                            prima_bruta=opcion['prima_bruta'],
+                        )
+                        for opcion in (cotizacion.get('opciones') or [])
+                    ],
                     fecha_vencimiento=cotizacion['fecha_vencimiento'],
                     estado=cotizacion['estado'],
                 )

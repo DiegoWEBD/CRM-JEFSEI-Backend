@@ -26,11 +26,16 @@ def _cotizacion(id=7):
     cotizacion = MagicMock()
     cotizacion.id = id
     cotizacion.monto_total_asegurado = 41500.0
-    cotizacion.tasa_afecta = 0.6
-    cotizacion.tasa_excenta = 1.92
-    cotizacion.tasa_politica = 0.0
-    cotizacion.asistencia_afecta = 0.0
-    cotizacion.asistencia_excenta = 0.0
+
+    opcion = MagicMock()
+    opcion.tipo_cobertura = 'incendio_sismo'
+    opcion.tasa_afecta = 0.6
+    opcion.tasa_excenta = 1.92
+    opcion.tasa_politica = 0.0
+    opcion.asistencia_afecta = 0.0
+    opcion.asistencia_excenta = 0.0
+
+    cotizacion.opciones = [opcion]
     return cotizacion
 
 
@@ -216,18 +221,20 @@ class TestGenerarDesgloseUnidadesExcel:
         assert encabezado['cantidad_cuotas'] == CANTIDAD_CUOTAS
         assert encabezado['valor_uf'] == VALOR_UF
 
-        cotizacion, totales_referencia, desglose, cuota_referencia_uf, cuota_referencia_pesos = datos[0]
-        assert cotizacion.id == 7
+        detalle = datos[0]
+        assert detalle.cotizacion.id == 7
 
         # Fila de referencia: totales registrados de la cotización (41.500 UF, sin redondear)
-        assert totales_referencia.monto_asegurado == 41500.0
-        assert totales_referencia.prima_neta == pytest.approx(104.58)
-        assert totales_referencia.prima_iva == pytest.approx(4.731)
-        assert totales_referencia.prima_bruta == pytest.approx(109.311)
+        assert detalle.totales.monto_asegurado == 41500.0
+        assert detalle.totales.prima_neta == pytest.approx(104.58)
+        assert detalle.totales.prima_iva == pytest.approx(4.731)
+        assert detalle.totales.prima_bruta == pytest.approx(109.311)
 
         # Cuota de referencia: prima bruta de la cotización x factor 2,0 de la compañía
-        assert cuota_referencia_uf == pytest.approx(218.622)
-        assert cuota_referencia_pesos == pytest.approx(8307636.0)
+        assert detalle.cuota_referencia_uf == pytest.approx(218.622)
+        assert detalle.cuota_referencia_pesos == pytest.approx(8307636.0)
+
+        desglose = detalle.desglose
 
         # El cálculo único sobre el total sugerido (600 UF) da:
         # afecta 0,36 | excenta 1,152 | neta 1,512 | IVA 0,0684 | bruta 1,5804
@@ -258,14 +265,14 @@ class TestGenerarDesgloseUnidadesExcel:
 
     def test_las_asistencias_se_incluyen_en_el_calculo_unico(self):
         cotizacion = _cotizacion()
-        cotizacion.asistencia_afecta = 5.0
-        cotizacion.asistencia_excenta = 3.0
+        cotizacion.opciones[0].asistencia_afecta = 5.0
+        cotizacion.opciones[0].asistencia_excenta = 3.0
         use_case, generador_excel = _use_case(cotizacion=cotizacion)
 
         use_case.ejecutar(id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF, rut_usuario='1-1')
 
         _, datos, _ = generador_excel.generar.call_args.args
-        desglose = datos[0][2]
+        desglose = datos[0].desglose
 
         # Prima afecta total = 0,36 + 5 = 5,36 y excenta = 1,152 + 3 = 4,152 (sin redondear)
         assert desglose[0].prima_afecta == pytest.approx(1.7866666666666664)
@@ -286,7 +293,7 @@ class TestGenerarDesgloseUnidadesExcel:
 
         use_case.ejecutar(id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF, rut_usuario='1-1')
 
-        desglose_resultado = generador_excel.generar.call_args.args[1][0][2]
+        desglose_resultado = generador_excel.generar.call_args.args[1][0].desglose
 
         assert [u.identificador_unidad for u in desglose_resultado] == ['Depto 1', 'Depto 2']
 
@@ -300,7 +307,7 @@ class TestGenerarDesgloseUnidadesExcel:
         use_case.ejecutar(id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF, rut_usuario='1-1')
 
         _, datos, encabezado = generador_excel.generar.call_args.args
-        desglose_resultado = datos[0][2]
+        desglose_resultado = datos[0].desglose
 
         assert [u.identificador_unidad for u in desglose_resultado] == ['Depto 1']
         assert encabezado['cantidad_unidades'] == 1
