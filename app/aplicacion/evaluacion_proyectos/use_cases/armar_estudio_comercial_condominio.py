@@ -161,11 +161,9 @@ class ArmarEstudioComercialCondominioUseCase:
     ) -> list[Cotizacion]:
         """Carga las cotizaciones del body validando que cada una pertenezca a una
         de las solicitudes de la oportunidad (evita filtrar cotizaciones ajenas al .docx)."""
-        ids_solicitud = [
-            solicitud.id
-            for solicitud in self.repositorio_solicitudes_cotizacion.obtener_solicitudes(id_proceso_comercial)
-            if solicitud.id is not None
-        ]
+
+        solicitudes = self.repositorio_solicitudes_cotizacion.obtener_solicitudes(id_proceso_comercial)
+        ids_solicitud = [solicitud.id for solicitud in solicitudes if solicitud.id is not None]
 
         cotizaciones: list[Cotizacion] = []
 

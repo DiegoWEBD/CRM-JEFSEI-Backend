@@ -1,0 +1,499 @@
+from datetime import datetime
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from app.aplicacion.evaluacion_proyectos.use_cases.armar_estudio_unidades import (
+    ArmarEstudioUnidadesUseCase,
+    formato_porcentaje,
+    titulo_grupo_unidades,
+)
+from app.dominio.company_seguros.company_seguros import CompanySeguros
+from app.dominio.cotizacion.cotizacion import Cotizacion
+from app.dominio.cotizacion.opcion_cobertura import OpcionCobertura
+from app.dominio.exceptions.conflicto_en_accion_exception import ConflictoEnAccionException
+from app.dominio.exceptions.recurso_no_encontrado import RecursoNoEncontradoException
+from app.dominio.unidades.unidad_alicuota import UnidadAlicuota
+
+MODULO = 'app.aplicacion.evaluacion_proyectos.use_cases.armar_estudio_unidades'
+
+
+def _use_case(solicitudes=None, cotizacion=None, pertenece=False, unidades=None):
+    authorization_service = MagicMock()
+    authorization_service.usuario_puede_crear_estudio_comercial.return_value = True
+
+    repositorio_prospectos = MagicMock()
+    prospecto = MagicMock(
+        id=5,
+        nombre_riesgo='Condominio Prueba',
+        direccion='Av. Prueba 123',
+        comuna='Prueba',
+        year_construccion=2010,
+        metros_cuadrados=1000.0,
+        cantidad_departamentos=2,
+        numero_pisos=4,
+        cantidad_subterraneos=1,
+    )
+    prospecto.uf_por_metro_cuadrado = 10.0
+    repositorio_prospectos.buscar_prospecto_condominio.return_value = prospecto
+
+    repositorio_company_seguros = MagicMock()
+    repositorio_company_seguros.obtener_factores_cuotas.return_value = []
+
+    repositorio_cotizaciones = MagicMock()
+    repositorio_cotizaciones.obtener_por_id.return_value = cotizacion
+    repositorio_cotizaciones.cotizacion_pertenece_a_solicitud.return_value = pertenece
+
+    proceso = MagicMock(id=10, id_prospecto=5, cerrado=False)
+    proceso.producto.codigo = 'unidades'
+    repositorio_procesos_comerciales = MagicMock()
+    repositorio_procesos_comerciales.buscar.return_value = proceso
+
+    repositorio_solicitudes = MagicMock()
+    repositorio_solicitudes.obtener_solicitudes.return_value = (
+        solicitudes if solicitudes is not None else []
+    )
+
+    repositorio_unidades = MagicMock()
+    repositorio_unidades.listar_por_oportunidad.return_value = unidades or []
+
+    calcular_desglose = MagicMock()
+    calcular_desglose.ejecutar.return_value = (None, None)
+
+    with patch(f'{MODULO}.DocxTemplate'):
+        uc = ArmarEstudioUnidadesUseCase(
+            authorization_service=authorization_service,
+            repositorio_prospectos=repositorio_prospectos,
+            repositorio_company_seguros=repositorio_company_seguros,
+            repositorio_cotizaciones=repositorio_cotizaciones,
+            repositorio_procesos_comerciales=repositorio_procesos_comerciales,
+            repositorio_solicitudes_cotizacion=repositorio_solicitudes,
+            repositorio_unidades=repositorio_unidades,
+            calcular_desglose_reconstruccion=calcular_desglose,
+        )
+
+    return uc, repositorio_cotizaciones, calcular_desglose
+
+
+EJECUTAR_ARGS = dict(
+    id_proceso_comercial=10,
+    ids_cotizacion=[10],
+    cantidad_cuotas=12,
+    valor_uf=39000.0,
+    usuario=MagicMock(rut='12345678-9'),
+)
+
+
+def _cotizacion(id_cotizacion=10, id_company=1, nombre='Company Uno', opciones=None):
+    company = CompanySeguros(id=id_company, nombre=nombre)
+
+    return Cotizacion(
+        id=id_cotizacion,
+        monto_total_asegurado=5000.0,
+        company=company,
+        fecha_emision=datetime(2026, 1, 1),
+        fecha_vencimiento=datetime(2027, 1, 1),
+        opciones=opciones or [_opcion()],
+    )
+
+
+def _opcion(tipo_cobertura='general', tasa_afecta=1.0, tasa_excenta=0.0, asistencia_afecta=0.0):
+    return OpcionCobertura(
+        id=1,
+        tipo_cobertura=tipo_cobertura,
+        tasa_afecta=tasa_afecta,
+        tasa_excenta=tasa_excenta,
+        tasa_politica=0.0,
+        asistencia_afecta=asistencia_afecta,
+        asistencia_excenta=0.0,
+        prima_afecta=0.0,
+        prima_excenta=0.0,
+        prima_neta=0.0,
+        prima_iva=0.0,
+        prima_bruta=0.0,
+    )
+
+
+def _unidad(id_unidad=1, identificador='D-1', prorrateo=0.5, descartada=False, monto_personalizado=None):
+    return UnidadAlicuota(
+        identificador_unidad=identificador,
+        prorrateo=prorrateo,
+        fila_origen=id_unidad,
+        id=id_unidad,
+        descartada=descartada,
+        monto_asegurado_personalizado=monto_personalizado,
+    )
+
+
+def _reconstruccion(id_unidad=1, identificador='D-1', prorrateo=0.5, monto=2500.0, sugerido=2500.0, descartada=False):
+    return MagicMock(
+        id_unidad=id_unidad,
+        identificador_unidad=identificador,
+        prorrateo=prorrateo,
+        monto_reconstruccion=monto,
+        monto_asegurado_sugerido=sugerido,
+        monto_asegurado=monto,
+        monto_asegurado_personalizado=None,
+        prorrateo_pago=0.5,
+        descartada=descartada,
+    )
+
+
+@pytest.mark.unit
+class TestArmarEstudioUnidadesValidacion:
+
+    def test_sin_cotizaciones_rechaza(self):
+        uc, _, _ = _use_case(solicitudes=[MagicMock(id=1, tipo='unidades')])
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**{**EJECUTAR_ARGS, 'ids_cotizacion': []})
+
+    def test_cotizacion_inexistente_retorna_404(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=None,
+            unidades=[_unidad()],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion()],
+            2500.0,
+        )
+
+        with pytest.raises(RecursoNoEncontradoException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_cotizacion_ajena_rechaza(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=MagicMock(id=10),
+            pertenece=False,
+            unidades=[_unidad()],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion()],
+            2500.0,
+        )
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_oportunidad_no_encontrada(self):
+        uc, _, _ = _use_case()
+        uc.repositorio_procesos_comerciales.buscar.return_value = None
+
+        with pytest.raises(RecursoNoEncontradoException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_linea_no_unidades_rechaza(self):
+        uc, _, _ = _use_case()
+        uc.repositorio_procesos_comerciales.buscar.return_value.producto.codigo = 'espacios_comunes'
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_oportunidad_cerrada_rechaza(self):
+        uc, _, _ = _use_case()
+        uc.repositorio_procesos_comerciales.buscar.return_value.cerrado = True
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_sin_alicuota_importada_rechaza(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            unidades=[],
+        )
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_sin_solicitud_de_unidades_rechaza(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='espacios_comunes')],
+            cotizacion=MagicMock(id=10),
+            pertenece=True,
+            unidades=[_unidad()],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion()],
+            2500.0,
+        )
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_desglose_no_calculable_rechaza(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=MagicMock(id=10),
+            pertenece=True,
+            unidades=[_unidad()],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (None, None)
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_monto_asegurado_total_cero_rechaza(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=MagicMock(id=10),
+            pertenece=True,
+            unidades=[_unidad()],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = ([_reconstruccion(monto=0.0)], 0.0)
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_datos_incompletos_del_prospecto_rechazan(self):
+        uc, _, _ = _use_case()
+        uc.repositorio_prospectos.buscar_prospecto_condominio.return_value.metros_cuadrados = None
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+
+@pytest.mark.unit
+class TestArmarEstudioUnidadesResultado:
+
+    def test_agrupa_unidades_por_monto_y_excluye_descartadas(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', monto=1000.0, sugerido=1000.0),
+                _reconstruccion(3, 'D-3', monto=9999.0, sugerido=9999.0, descartada=True),
+            ],
+            2000.0,
+        )
+
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        assert resultado.cantidad_unidades_descartadas == 1
+        assert len(resultado.grupos) == 1
+
+        grupo = resultado.grupos[0]
+        assert grupo.monto_asegurado == 1000.0
+        assert grupo.cantidad_unidades == 2
+        assert grupo.monto_total_uf == 2000.0
+        assert grupo.monto_total_pesos == 2000.0 * 39000.0
+        assert grupo.prorrateo_pago == 1.0
+
+    def test_orden_de_grupos_por_monto_descendente(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', monto=3000.0, sugerido=3000.0),
+            ],
+            4000.0,
+        )
+
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        assert [grupo.monto_asegurado for grupo in resultado.grupos] == [3000.0, 1000.0]
+
+    def test_prima_por_grupo_y_prorrateo_por_propietario(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(opciones=[_opcion(tasa_afecta=1.0)]),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', monto=1000.0, sugerido=1000.0),
+            ],
+            2000.0,
+        )
+
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        grupo = resultado.grupos[0]
+        prima = grupo.primas[0]
+
+        # prima afecta = monto / 1000 * tasa; iva 19 %; excenta 0
+        prima_esperada = 2000.0 / 1000 * 1.0 * 1.19
+        assert prima.prima_anual_uf == pytest.approx(prima_esperada)
+        assert prima.prima_anual_unidad_uf == pytest.approx(prima_esperada / 2)
+        assert prima.cuota_unidad_uf == pytest.approx(prima.cuota_uf / 2)
+        assert prima.cuota_unidad_pesos == pytest.approx(prima.cuota_pesos / 2)
+        assert prima.nombre_company == 'COMPANY UNO'
+
+    def test_valorizacion_uf_por_metro_cuadrado(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion(1, 'D-1', monto=2500.0, sugerido=2500.0)],
+            2500.0,
+        )
+
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        valorizacion = resultado.valorizacion
+        assert valorizacion.uf_por_metro_cuadrado == 10.0
+        assert valorizacion.metros_cuadrados == 1000.0
+        assert valorizacion.valor_reconstruccion == 10.0 * 1000.0 * 1.19
+        assert valorizacion.monto_asegurado_total_uf == 2500.0
+        assert valorizacion.monto_asegurado_total_pesos == 2500.0 * 39000.0
+        assert valorizacion.monto_asegurado_sugerido_total == 2500.0
+
+    def test_totales_por_company_suman_todos_los_grupos(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', monto=3000.0, sugerido=3000.0),
+            ],
+            4000.0,
+        )
+
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        assert len(resultado.totales) == 1
+        total = resultado.totales[0]
+
+        prima_esperada = sum(grupo.primas[0].prima_anual_uf for grupo in resultado.grupos)
+        assert total.prima_anual_uf == pytest.approx(round(prima_esperada, 2))
+        assert total.cuota_uf == pytest.approx(
+            round(sum(grupo.primas[0].cuota_uf for grupo in resultado.grupos), 2)
+        )
+
+    def test_una_fila_por_company_y_tipo_cobertura(self):
+        cotizacion = _cotizacion(
+            id_company=1,
+            opciones=[
+                _opcion(tipo_cobertura='incendio', tasa_afecta=1.0),
+                _opcion(tipo_cobertura='incendio_sismo', tasa_afecta=2.0),
+            ],
+        )
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=cotizacion,
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0)],
+            1000.0,
+        )
+
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        tipos = [(total.nombre_company, total.tipo_cobertura) for total in resultado.totales]
+        assert tipos == [('COMPANY UNO', 'incendio'), ('COMPANY UNO', 'incendio_sismo')]
+
+
+@pytest.mark.unit
+class TestFormatoEstudioUnidades:
+
+    def test_titulo_grupo_en_singular(self):
+        assert titulo_grupo_unidades(1, 3000.0) == '1 unidad por 3.000 UF'
+
+    def test_titulo_grupo_en_plural(self):
+        assert titulo_grupo_unidades(10, 2500.0) == '10 unidades por 2.500 UF cada una'
+
+    def test_formato_porcentaje(self):
+        assert formato_porcentaje(0.0085) == '0,85 %'
+
+
+@pytest.mark.unit
+class TestGenerarDocumentoEstudioUnidades:
+
+    def test_contexto_plantilla_con_formato_chileno(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', monto=3000.0, sugerido=3000.0),
+            ],
+            4000.0,
+        )
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, 'Corredora X')
+
+        assert contexto['corredora'] == 'Corredora X'
+        assert ' de ' in contexto['mes_anio']
+        assert contexto['metros_cuadrados'] == '1.000'
+        assert contexto['uf_por_metro_cuadrado'] == '10'
+        assert contexto['monto_asegurado_total_uf'] == '4.000'
+        assert contexto['monto_asegurado_total_pesos'] == '156.000.000'
+        assert contexto['cantidad_unidades_activas'] == '2'
+        assert contexto['cantidad_subterraneos'] == '1'
+
+        assert [grupo['titulo_grupo'] for grupo in contexto['grupos']] == [
+            '1 unidad por 3.000 UF',
+            '1 unidad por 1.000 UF',
+        ]
+        assert contexto['grupos'][0]['prorrateo'] == '75 %'
+        assert contexto['grupos'][1]['prorrateo'] == '25 %'
+
+        prima = contexto['grupos'][0]['primas'][0]
+        assert prima['nombre_company'] == 'COMPANY UNO'
+        assert prima['prima_anual_unidad_uf'] == '3,57'
+
+    def test_contexto_sin_subterraneos_muestra_guion(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0)],
+            1000.0,
+        )
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado.cantidad_subterraneos = None
+
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, '')
+
+        assert contexto['cantidad_subterraneos'] == '—'
+
+    def test_generar_documento_guarda_el_docx(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0)],
+            1000.0,
+        )
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        with patch.object(uc, 'doc') as doc_mock:
+            ruta = uc.generar_documento(resultado, valor_uf=39000.0, corredora='Corredora X')
+
+        doc_mock.render.assert_called_once()
+        doc_mock.save.assert_called_once()
+        assert str(doc_mock.save.call_args[0][0]) == ruta
+        assert ruta.endswith(f'estudio_unidades_id_{resultado.id_prospecto}.docx')
