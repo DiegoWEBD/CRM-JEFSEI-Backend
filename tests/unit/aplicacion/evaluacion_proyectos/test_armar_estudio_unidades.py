@@ -437,9 +437,9 @@ class TestGenerarDocumentoEstudioUnidades:
         )
         resultado = uc.ejecutar(**EJECUTAR_ARGS)
 
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, 'Corredora X')
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado)
 
-        assert contexto['corredora'] == 'Corredora X'
+        assert contexto['corredora'] == 'JEFSEI'
         assert ' de ' in contexto['mes_anio']
         assert contexto['metros_cuadrados'] == '1.000'
         assert contexto['uf_por_metro_cuadrado'] == '10'
@@ -473,7 +473,7 @@ class TestGenerarDocumentoEstudioUnidades:
         resultado = uc.ejecutar(**EJECUTAR_ARGS)
         resultado.cantidad_subterraneos = None
 
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, '')
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado)
 
         assert contexto['cantidad_subterraneos'] == '—'
 
@@ -491,7 +491,7 @@ class TestGenerarDocumentoEstudioUnidades:
         resultado = uc.ejecutar(**EJECUTAR_ARGS)
 
         with patch.object(uc, 'doc') as doc_mock:
-            ruta = uc.generar_documento(resultado, valor_uf=39000.0, corredora='Corredora X')
+            ruta = uc.generar_documento(resultado, valor_uf=39000.0)
 
         doc_mock.render.assert_called_once()
         doc_mock.save.assert_called_once()

@@ -67,8 +67,7 @@ def armar_estudio_unidades(
 
     ruta_archivo = use_case.generar_documento(
         resultado=resultado,
-        valor_uf=request.valor_uf,
-        corredora=request.corredora
+        valor_uf=request.valor_uf
     )
 
     with open(ruta_archivo, 'rb') as f:

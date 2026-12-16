@@ -48,6 +48,9 @@ MESES = (
     'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
 )
 
+# Corredora emisora del estudio. Valor fijo: no viaja en el request.
+CORREDORA = 'JEFSEI'
+
 
 def titulo_grupo_unidades(cantidad_unidades: int, monto_asegurado: float) -> str:
     """Título de un grupo de unidades por monto asegurado, en singular o plural."""
@@ -144,14 +147,8 @@ class ArmarEstudioUnidadesUseCase:
         if prospecto.metros_cuadrados is None:
             raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, faltan los metros cuadrados')
 
-        if prospecto.cantidad_departamentos is None:
-            raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, falta la cantidad de unidades')
-
         if prospecto.uf_por_metro_cuadrado is None:
             raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, falta el valor de la UF / m²')
-
-        if prospecto.numero_pisos is None:
-            raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, falta la cantidad de pisos')
 
         unidades = self.repositorio_unidades.listar_por_oportunidad(id_proceso_comercial)
 
@@ -419,11 +416,10 @@ class ArmarEstudioUnidadesUseCase:
         self,
         resultado: EstudioUnidadesResult,
         valor_uf: float,
-        corredora: str = '',
     ) -> str:
         """Renderiza la plantilla del estudio de unidades y guarda el .docx."""
 
-        self.doc.render(self.__contexto_plantilla(resultado, corredora))
+        self.doc.render(self.__contexto_plantilla(resultado))
 
         nombre_estudio = f'estudio_unidades_id_{resultado.id_prospecto}'
         carpeta_estudio = Path(f'documentos/estudios/{nombre_estudio}')
@@ -435,7 +431,7 @@ class ArmarEstudioUnidadesUseCase:
         return str(ruta_docx)
 
     @staticmethod
-    def __contexto_plantilla(resultado: EstudioUnidadesResult, corredora: str) -> dict[str, object]:
+    def __contexto_plantilla(resultado: EstudioUnidadesResult) -> dict[str, object]:
         """Contexto de la plantilla con los números en formato chileno."""
 
         mes_anio = f'{MESES[datetime.now(tz=timezone.utc).month - 1]} de {datetime.now(tz=timezone.utc).year}'
@@ -475,7 +471,7 @@ class ArmarEstudioUnidadesUseCase:
         ]
 
         return {
-            'corredora': corredora,
+            'corredora': CORREDORA,
             'mes_anio': mes_anio,
             'nombre_condominio': resultado.nombre_condominio,
             'direccion': resultado.direccion,

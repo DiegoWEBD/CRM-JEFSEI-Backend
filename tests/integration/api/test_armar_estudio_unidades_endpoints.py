@@ -17,7 +17,6 @@ BODY_ESTUDIO_UNIDADES = {
     'ids_cotizacion': [10],
     'cantidad_cuotas': 12,
     'valor_uf': 39000.0,
-    'corredora': 'Corredores de Seguros JEH',
 }
 
 URL = '/estudio-comercial/unidades'
@@ -133,5 +132,4 @@ class TestArmarEstudioUnidadesEndpoint:
         assert use_case_mock.ejecutar.call_args.kwargs['cantidad_cuotas'] == 12
         assert use_case_mock.ejecutar.call_args.kwargs['valor_uf'] == 39000.0
 
-        assert use_case_mock.generar_documento.call_args.kwargs['corredora'] == 'Corredores de Seguros JEH'
         assert use_case_mock.generar_documento.call_args.kwargs['valor_uf'] == 39000.0
