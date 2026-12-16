@@ -62,6 +62,7 @@ def armar_estudio_unidades(
         ids_cotizacion=request.ids_cotizacion,
         cantidad_cuotas=request.cantidad_cuotas,
         valor_uf=request.valor_uf,
+        tipo_seguro=request.tipo_seguro,
         usuario=usuario
     )
 
@@ -91,6 +92,9 @@ def generar_desglose_unidades(
         ids_cotizacion=request.ids_cotizacion,
         cantidad_cuotas=request.cantidad_cuotas,
         valor_uf=request.valor_uf,
+        tipo_seguro=request.tipo_seguro,
+        usar_monto_sugerido=request.usar_monto_sugerido,
+        montos_ejemplo=request.montos_ejemplo,
         rut_usuario=usuario.rut
     )
 

@@ -339,3 +339,80 @@ class TestCalcularDesgloseUnidades:
         # prima bruta 0,5268 -> (0,005 x 0,5268) / (1 - 1,005^-11) = 0,04933958... (sin redondear)
         assert desglose[0].valor_cuota_uf == pytest.approx(0.04933958)
         assert desglose[0].valor_cuota_pesos == pytest.approx(1874.90398887)
+
+
+@pytest.mark.unit
+class TestPrimaNetaMinimaIndividual:
+
+    def test_aplicar_prima_neta_minima_sin_minimo_deja_todo_igual(self):
+        afecta, excenta, neta, iva, bruta = CalculadoraDesgloseUnidades.aplicar_prima_neta_minima(
+            0.12, 0.384, None
+        )
+
+        assert afecta == pytest.approx(0.12)
+        assert excenta == pytest.approx(0.384)
+        assert neta == pytest.approx(0.504)
+        assert iva == pytest.approx(0.0228)
+        assert bruta == pytest.approx(0.5268)
+
+    def test_aplicar_prima_neta_minima_no_baja_la_prima_si_es_mayor(self):
+        # La prima neta (0,504) ya supera el minimo, no se ajusta nada.
+        afecta, excenta, neta, iva, bruta = CalculadoraDesgloseUnidades.aplicar_prima_neta_minima(
+            0.12, 0.384, 0.1
+        )
+
+        assert afecta == pytest.approx(0.12)
+        assert neta == pytest.approx(0.504)
+        assert bruta == pytest.approx(0.5268)
+
+    def test_aplicar_prima_neta_minima_iguala_la_prima_neta(self):
+        # neta 0,504 -> minimo 2,5. El excedente (1,996) se suma a la afecta.
+        afecta, excenta, neta, iva, bruta = CalculadoraDesgloseUnidades.aplicar_prima_neta_minima(
+            0.12, 0.384, 2.5
+        )
+
+        assert neta == pytest.approx(2.5)
+        assert excenta == pytest.approx(0.384)
+        assert afecta == pytest.approx(2.116)  # 0,12 + 1,996
+        assert iva == pytest.approx(2.116 * 0.19)
+        assert bruta == pytest.approx(2.5 + 2.116 * 0.19)
+
+    def test_el_minimo_se_aplica_por_unidad_en_el_desglose(self):
+        cotizacion = _cotizacion()
+        desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
+            cotizacion,
+            _opcion_de(cotizacion),
+            _desglose_reconstruccion_200_400(),
+            CANTIDAD_CUOTAS,
+            FACTORES_CUOTAS,
+            VALOR_UF,
+            prima_neta_minima=2.5,
+        )
+
+        # Sin minimo las netas serian 0,504 y 1,008; ambas igualan 2,5.
+        assert desglose[0].prima_neta == pytest.approx(2.5)
+        assert desglose[1].prima_neta == pytest.approx(2.5)
+
+        # El excedente se suma a la afecta y el IVA se calcula sobre ella.
+        assert desglose[0].prima_afecta == pytest.approx(2.116)
+        assert desglose[0].prima_iva == pytest.approx(2.116 * 0.19)
+        assert desglose[0].prima_bruta == pytest.approx(2.5 + 2.116 * 0.19)
+
+        assert desglose[1].prima_afecta == pytest.approx(1.732)  # 0,24 + 1,492
+        assert desglose[1].prima_iva == pytest.approx(1.732 * 0.19)
+        assert desglose[1].prima_bruta == pytest.approx(2.5 + 1.732 * 0.19)
+
+    def test_el_minimo_no_se_aplica_en_seguro_colectivo(self):
+        cotizacion = _cotizacion()
+        desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
+            cotizacion,
+            _opcion_de(cotizacion),
+            _desglose_reconstruccion_200_400(),
+            CANTIDAD_CUOTAS,
+            FACTORES_CUOTAS,
+            VALOR_UF,
+            prima_neta_minima=None,
+        )
+
+        assert desglose[0].prima_neta == pytest.approx(0.504)
+        assert desglose[1].prima_neta == pytest.approx(1.008)

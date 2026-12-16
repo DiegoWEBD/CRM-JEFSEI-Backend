@@ -48,9 +48,6 @@ MESES = (
     'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
 )
 
-# Corredora emisora del estudio. Valor fijo: no viaja en el request.
-CORREDORA = 'JEFSEI'
-
 
 def titulo_grupo_unidades(cantidad_unidades: int, monto_asegurado: float) -> str:
     """Título de un grupo de unidades por monto asegurado, en singular o plural."""
@@ -111,6 +108,7 @@ class ArmarEstudioUnidadesUseCase:
         cantidad_cuotas: int,
         valor_uf: float,
         usuario: Usuario,
+        tipo_seguro: str = 'colectiva',
     ) -> EstudioUnidadesResult:
 
         if len(ids_cotizacion) == 0:
@@ -121,6 +119,9 @@ class ArmarEstudioUnidadesUseCase:
 
         if valor_uf <= 0:
             raise ConflictoEnAccionException('El valor de la UF debe ser mayor a cero')
+
+        if tipo_seguro not in ('colectiva', 'individual'):
+            raise ConflictoEnAccionException('El tipo de seguro debe ser colectiva o individual')
 
         proceso = self.repositorio_procesos_comerciales.buscar(id_proceso_comercial)
 
@@ -179,6 +180,7 @@ class ArmarEstudioUnidadesUseCase:
             cotizaciones=cotizaciones,
             cantidad_cuotas=cantidad_cuotas,
             valor_uf=valor_uf,
+            tipo_seguro=tipo_seguro,
         )
 
     def __id_solicitud_unidades(self, id_proceso_comercial: int) -> int:
@@ -220,6 +222,7 @@ class ArmarEstudioUnidadesUseCase:
         cotizaciones: list[Cotizacion],
         cantidad_cuotas: int,
         valor_uf: float,
+        tipo_seguro: str,
     ) -> EstudioUnidadesResult:
 
         valor_reconstruccion = ServicioCalculoReconstruccion.calcular_valor_reconstruccion(
@@ -254,7 +257,7 @@ class ArmarEstudioUnidadesUseCase:
         resultado.cantidad_unidades_descartadas = len(desglose_reconstruccion) - len(activos)
 
         resultado.grupos = self.__armar_grupos(
-            activos, total_asegurado, cotizaciones, cantidad_cuotas, valor_uf
+            activos, total_asegurado, cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro
         )
         resultado.totales = self.__armar_totales(resultado.grupos)
 
@@ -267,6 +270,7 @@ class ArmarEstudioUnidadesUseCase:
         cotizaciones: list[Cotizacion],
         cantidad_cuotas: int,
         valor_uf: float,
+        tipo_seguro: str,
     ) -> list[GrupoUnidades]:
         """Agrupa las unidades activas por monto asegurado (mayor a menor) y
         calcula la prima de cada compañía por grupo."""
@@ -278,6 +282,7 @@ class ArmarEstudioUnidadesUseCase:
             por_monto.setdefault(monto, []).append(item)
 
         factores_por_company = self.__factores_por_company(cotizaciones)
+        primas_minimas = self.__primas_minimas(tipo_seguro, cotizaciones)
 
         grupos: list[GrupoUnidades] = []
 
@@ -305,6 +310,7 @@ class ArmarEstudioUnidadesUseCase:
                             cantidad_cuotas=cantidad_cuotas,
                             valor_uf=valor_uf,
                             factores_cuotas=factores_por_company[cotizacion.company.id],
+                            prima_neta_minima=primas_minimas.get(cotizacion.company.id),
                         )
                     )
 
@@ -367,6 +373,7 @@ class ArmarEstudioUnidadesUseCase:
         cantidad_cuotas: int,
         valor_uf: float,
         factores_cuotas: list[FactorCuotasCompany],
+        prima_neta_minima: float | None = None,
     ) -> PrimaCompany:
         """Prima y cuotas de un grupo de unidades para una opción de cobertura.
 
@@ -380,8 +387,22 @@ class ArmarEstudioUnidadesUseCase:
             cotizacion, opcion, monto_base=monto_asegurado
         )
 
+        # Prima por unidad. Si el seguro es individual, la prima neta de cada
+        # unidad no puede bajar de la minima: el excedente se suma a la prima
+        # afecta y se recalculan IVA y prima bruta.
+        if prima_neta_minima is None:
+            prima_bruta_unidad = totales.prima_bruta / cantidad_unidades
+            prima_anual_uf = totales.prima_bruta
+        else:
+            _, _, _, _, prima_bruta_unidad = CalculadoraDesgloseUnidades.aplicar_prima_neta_minima(
+                totales.prima_afecta / cantidad_unidades,
+                totales.prima_excenta / cantidad_unidades,
+                prima_neta_minima,
+            )
+            prima_anual_uf = prima_bruta_unidad * cantidad_unidades
+
         cuota_uf = ServicioCalculoValorCuota.calcular_valor_cuota(
-            totales.prima_bruta, cantidad_cuotas, factores_cuotas
+            prima_anual_uf, cantidad_cuotas, factores_cuotas
         )
         cuota_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(cuota_uf, valor_uf)
 
@@ -390,10 +411,10 @@ class ArmarEstudioUnidadesUseCase:
             nombre_company=cotizacion.company.nombre.upper(),
             tipo_cobertura=opcion.tipo_cobertura,
             etiqueta_cobertura=ETIQUETA_COBERTURA_ESTUDIO.get(opcion.tipo_cobertura, opcion.etiqueta),
-            prima_anual_uf=totales.prima_bruta,
+            prima_anual_uf=prima_anual_uf,
             cuota_uf=cuota_uf,
             cuota_pesos=cuota_pesos,
-            prima_anual_unidad_uf=totales.prima_bruta / cantidad_unidades,
+            prima_anual_unidad_uf=prima_bruta_unidad,
             cuota_unidad_uf=cuota_uf / cantidad_unidades,
             cuota_unidad_pesos=cuota_pesos / cantidad_unidades,
         )
@@ -411,6 +432,31 @@ class ArmarEstudioUnidadesUseCase:
                 factores[id_company] = self.repositorio_company_seguros.obtener_factores_cuotas(id_company)
 
         return factores
+
+    def __primas_minimas(
+        self,
+        tipo_seguro: str,
+        cotizaciones: list[Cotizacion],
+    ) -> dict[int, float | None]:
+        """Prima neta mínima por compañía, solo cuando el seguro es individual.
+
+        Con seguro colectivo no se aplica piso, así que el diccionario queda
+        vacío y ninguna prima se ajusta. El mismo mínimo aplica por igual a las
+        opciones de cobertura Incendio e Incendio + Sismo.
+        """
+
+        if tipo_seguro != 'individual':
+            return {}
+
+        minimas: dict[int, float | None] = {}
+
+        for cotizacion in cotizaciones:
+            id_company = cotizacion.company.id
+
+            if id_company not in minimas:
+                minimas[id_company] = self.repositorio_company_seguros.obtener_prima_neta_minima_unidades(id_company)
+
+        return minimas
 
     def generar_documento(
         self,
@@ -471,7 +517,6 @@ class ArmarEstudioUnidadesUseCase:
         ]
 
         return {
-            'corredora': CORREDORA,
             'mes_anio': mes_anio,
             'nombre_condominio': resultado.nombre_condominio,
             'direccion': resultado.direccion,

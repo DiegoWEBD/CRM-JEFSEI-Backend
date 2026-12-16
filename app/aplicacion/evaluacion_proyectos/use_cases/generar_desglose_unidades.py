@@ -8,6 +8,7 @@ from app.dominio.estudio_comercial.desglose_unidades.calculadora_desglose_unidad
 from app.dominio.exceptions.conflicto_en_accion_exception import ConflictoEnAccionException
 from app.dominio.exceptions.recurso_no_encontrado import RecursoNoEncontradoException
 from app.dominio.exceptions.usuario_no_autorizado import UsuarioNoAutorizadoException
+from app.dominio.factor_cuotas_company.factor_cuotas_company import FactorCuotasCompany
 from app.dominio.proceso_comercial.proceso_comercial import ProcesoComercial
 from app.dominio.proceso_comercial.repositorio_procesos_comerciales import RepositorioProcesosComerciales
 from app.dominio.solicitud_cotizacion.repositorio_solicitudes_cotizacion import RepositorioSolicitudesCotizacion
@@ -15,18 +16,28 @@ from app.dominio.unidades.repositorio_unidades_alicuotas import RepositorioUnida
 from app.dominio.solicitud_cotizacion.solicitud_cotizacion import SolicitudCotizacion
 from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.calculadora_desglose_reconstruccion import CalculadoraDesgloseReconstruccion
 from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.desglose_reconstruccion_unidad import DesgloseReconstruccionUnidad
-from app.infraestructura.estudio_comercial_condominio.generador_excel_desglose_unidades import DetalleDesglose, GeneradorExcelDesgloseUnidades
+from app.infraestructura.estudio_comercial_condominio.generador_excel_desglose_unidades import (
+    DetalleDesglose,
+    EscenarioMonto,
+    GeneradorExcelDesgloseUnidades,
+)
+from app.infraestructura.lib.convertir_numero_a_formato_chileno import convertir_numero_a_formato_chileno
+
+ETIQUETA_MONTO_SUGERIDO = 'Monto sugerido'
 
 
 class GenerarDesgloseUnidadesUseCase:
     """Genera el Excel con el desglose por unidad de las cotizaciones de una solicitud de tipo 'unidades'.
 
-    El cálculo de primas se hace una única vez por cotización sobre el monto
-    asegurado total de las unidades activas (la suma de sus montos asegurados:
-    el personalizado si existe, si no el sugerido); cada prima se reparte luego
-    por el `prorrateo_pago` de cada unidad (monto asegurado de la unidad sobre
-    el total). El Excel solo lista las unidades no descartadas. Con la prima
-    bruta de cada unidad se calcula su valor de cuota en UF y en pesos.
+    El cálculo de primas se hace una única vez por cotización y por monto
+    configurado, sobre el monto asegurado total de ese escenario; cada prima se
+    reparte luego por el `prorrateo_pago` de cada unidad, que para los montos de
+    ejemplo es el prorrateo del monto sugerido. El Excel lista las unidades no
+    descartadas, con una hoja por monto configurado.
+
+    Si el seguro es `individual`, la prima neta de cada unidad no puede bajar de
+    la prima neta mínima configurada para su compañía: al aplicarse, el
+    excedente se suma a la prima afecta y se recalculan IVA y prima bruta.
     """
 
     def __init__(
@@ -55,8 +66,13 @@ class GenerarDesgloseUnidadesUseCase:
         ids_cotizacion: list[int],
         cantidad_cuotas: int,
         valor_uf: float,
-        rut_usuario: str | None,
+        tipo_seguro: str = 'colectiva',
+        usar_monto_sugerido: bool = True,
+        montos_ejemplo: list[float] | None = None,
+        rut_usuario: str | None = None,
     ) -> str:
+        montos_ejemplo = montos_ejemplo or []
+
         if not ids_cotizacion:
             raise ConflictoEnAccionException('No se puede generar el desglose por unidad sin cotizaciones')
 
@@ -65,6 +81,9 @@ class GenerarDesgloseUnidadesUseCase:
 
         if valor_uf <= 0:
             raise ConflictoEnAccionException('El valor de la UF debe ser mayor a cero')
+
+        if tipo_seguro not in ('colectiva', 'individual'):
+            raise ConflictoEnAccionException('El tipo de seguro debe ser colectiva o individual')
 
         solicitud = self.repositorio_solicitudes.buscar(id_solicitud)
 
@@ -109,15 +128,212 @@ class GenerarDesgloseUnidadesUseCase:
                 'El monto asegurado total de las unidades activas debe ser mayor a cero'
             )
 
+        total_sugerido = CalculadoraDesgloseReconstruccion.total_monto_asegurado_sugerido(desglose_reconstruccion)
+
+        if total_sugerido <= 0:
+            raise ConflictoEnAccionException(
+                'El monto asegurado sugerido total de las unidades activas debe ser mayor a cero'
+            )
+
+        montos_configurados = self.__montos_configurados(usar_monto_sugerido, montos_ejemplo, total_sugerido)
+
+        if not montos_configurados:
+            raise ConflictoEnAccionException(
+                'Debe configurar al menos un monto (sugerido o de ejemplo) para generar el desglose'
+            )
+
         cotizaciones = self.__buscar_cotizaciones(ids_cotizacion, id_solicitud)
 
-        datos: list[DetalleDesglose] = []
-        for cotizacion in cotizaciones:
-            datos.extend(self.__detalles_cotizacion(cotizacion, desglose_reconstruccion, cantidad_cuotas, valor_uf))
+        primas_minimas = self.__primas_minimas(tipo_seguro, cotizaciones)
+
+        escenarios = self.__escenarios(
+            desglose_reconstruccion=desglose_reconstruccion,
+            total_sugerido=total_sugerido,
+            montos_configurados=montos_configurados,
+            cotizaciones=cotizaciones,
+            cantidad_cuotas=cantidad_cuotas,
+            valor_uf=valor_uf,
+            primas_minimas=primas_minimas,
+        )
 
         encabezado = self.__encabezado(solicitud, proceso, desglose_reconstruccion, total_asegurado, cantidad_cuotas, valor_uf)
 
-        return self.generador_excel.generar(id_solicitud, datos, encabezado)
+        return self.generador_excel.generar(id_solicitud, desglose_reconstruccion, escenarios, encabezado)
+
+    def __montos_configurados(
+        self,
+        usar_monto_sugerido: bool,
+        montos_ejemplo: list[float],
+        total_sugerido: float,
+    ) -> list[tuple[str, float]]:
+        """(etiqueta, monto total) de cada hoja del Excel, en orden."""
+
+        montos: list[tuple[str, float]] = []
+
+        if usar_monto_sugerido:
+            montos.append((ETIQUETA_MONTO_SUGERIDO, total_sugerido))
+
+        for monto in montos_ejemplo:
+            if monto is None or monto <= 0:
+                continue
+
+            etiqueta = f'Monto {convertir_numero_a_formato_chileno(monto, decimales=0)} UF'
+            montos.append((etiqueta, float(monto)))
+
+        return montos
+
+    def __primas_minimas(
+        self,
+        tipo_seguro: str,
+        cotizaciones: list[Cotizacion],
+    ) -> dict[int, float | None]:
+        """Prima neta mínima por compañía, solo cuando el seguro es individual.
+
+        Con seguro colectivo no se aplica piso, así que el diccionario queda
+        vacío y la calculadora no ajusta ninguna prima.
+        """
+
+        if tipo_seguro != 'individual':
+            return {}
+
+        minimas: dict[int, float | None] = {}
+
+        for cotizacion in cotizaciones:
+            id_company = cotizacion.company.id
+
+            if id_company not in minimas:
+                minimas[id_company] = self.repositorio_company_seguros.obtener_prima_neta_minima_unidades(id_company)
+
+        return minimas
+
+    def __escenarios(
+        self,
+        desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
+        total_sugerido: float,
+        montos_configurados: list[tuple[str, float]],
+        cotizaciones: list[Cotizacion],
+        cantidad_cuotas: int,
+        valor_uf: float,
+        primas_minimas: dict[int, float | None],
+    ) -> list[EscenarioMonto]:
+        factores_por_company = self.__factores_por_company(cotizaciones)
+
+        escenarios: list[EscenarioMonto] = []
+
+        for etiqueta, total_monto in montos_configurados:
+            unidades_escenario = self.__unidades_escenario(
+                desglose_reconstruccion, total_monto, total_sugerido
+            )
+
+            detalles: list[DetalleDesglose] = []
+
+            for cotizacion in cotizaciones:
+                factores_cuotas = factores_por_company[cotizacion.company.id]
+                prima_neta_minima = primas_minimas.get(cotizacion.company.id)
+
+                for opcion in cotizacion.opciones:
+                    detalles.append(
+                        self.__detalle(
+                            cotizacion=cotizacion,
+                            opcion=opcion,
+                            unidades_escenario=unidades_escenario,
+                            cantidad_cuotas=cantidad_cuotas,
+                            valor_uf=valor_uf,
+                            factores_cuotas=factores_cuotas,
+                            prima_neta_minima=prima_neta_minima,
+                        )
+                    )
+
+            escenarios.append(
+                EscenarioMonto(etiqueta=etiqueta, total_monto=total_monto, detalles=detalles)
+            )
+
+        return escenarios
+
+    def __detalle(
+        self,
+        cotizacion: Cotizacion,
+        opcion,
+        unidades_escenario: list[DesgloseReconstruccionUnidad],
+        cantidad_cuotas: int,
+        valor_uf: float,
+        factores_cuotas: list[FactorCuotasCompany],
+        prima_neta_minima: float | None,
+    ) -> DetalleDesglose:
+        # Totales de referencia: la prima tal como viene cotizada, sobre el
+        # monto asegurado de la propia cotización (comparación del Excel).
+        totales = CalculadoraDesgloseUnidades.calcular_totales(cotizacion, opcion)
+
+        desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
+            cotizacion,
+            opcion,
+            unidades_escenario,
+            cantidad_cuotas,
+            factores_cuotas,
+            valor_uf,
+            prima_neta_minima,
+        )
+        # El desglose por unidad solo incluye las unidades no descartadas
+        desglose = [unidad for unidad in desglose if not unidad.descartada]
+
+        # Cuota de la opción completa, como fila de referencia del Excel
+        cuota_referencia_uf = ServicioCalculoValorCuota.calcular_valor_cuota(
+            totales.prima_bruta, cantidad_cuotas, factores_cuotas
+        )
+        cuota_referencia_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(
+            cuota_referencia_uf, valor_uf
+        )
+
+        return DetalleDesglose(
+            cotizacion=cotizacion,
+            opcion=opcion,
+            totales=totales,
+            desglose=desglose,
+            cuota_referencia_uf=cuota_referencia_uf,
+            cuota_referencia_pesos=cuota_referencia_pesos,
+        )
+
+    def __unidades_escenario(
+        self,
+        desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
+        total_monto: float,
+        total_sugerido: float,
+    ) -> list[DesgloseReconstruccionUnidad]:
+        """Unidades con el monto del escenario repartido por el prorrateo sugerido.
+
+        El `prorrateo_pago` de cada unidad es su porción del monto sugerido sobre
+        el sugerido total; el monto asegurado del escenario se reparte con ese
+        mismo prorrateo. Las unidades descartadas quedan en 0.
+        """
+
+        items: list[DesgloseReconstruccionUnidad] = []
+
+        for item in desglose_reconstruccion:
+            sugerido = item.monto_asegurado_sugerido or 0.0
+
+            if item.descartada or total_sugerido <= 0:
+                prorrateo_pago = 0.0
+                monto_asegurado = 0.0
+            else:
+                prorrateo_pago = sugerido / total_sugerido
+                monto_asegurado = total_monto * prorrateo_pago
+
+            items.append(
+                DesgloseReconstruccionUnidad(
+                    id_unidad=item.id_unidad,
+                    identificador_unidad=item.identificador_unidad,
+                    prorrateo=item.prorrateo,
+                    fila_origen=item.fila_origen,
+                    monto_reconstruccion=item.monto_reconstruccion,
+                    monto_asegurado_sugerido=item.monto_asegurado_sugerido,
+                    prorrateo_pago=prorrateo_pago,
+                    descartada=item.descartada,
+                    monto_asegurado=monto_asegurado,
+                    monto_asegurado_personalizado=None,
+                )
+            )
+
+        return items
 
     def __buscar_cotizaciones(self, ids_cotizacion: list[int], id_solicitud: int) -> list[Cotizacion]:
         cotizaciones: list[Cotizacion] = []
@@ -137,54 +353,18 @@ class GenerarDesgloseUnidadesUseCase:
 
         return cotizaciones
 
-    def __detalles_cotizacion(
-        self,
-        cotizacion: Cotizacion,
-        desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
-        cantidad_cuotas: int,
-        valor_uf: float,
-    ) -> list[DetalleDesglose]:
-        """Un desglose por cada opción de cobertura de la cotización.
+    def __factores_por_company(self, cotizaciones: list[Cotizacion]) -> dict[int, list[FactorCuotasCompany]]:
+        """Factores de cuotas de cada compañía, consultados una sola vez por compañía."""
 
-        Las opciones de una misma cotización se consideran alternativas
-        entre sí, así que cada una genera su propio bloque en el Excel.
-        """
+        factores: dict[int, list[FactorCuotasCompany]] = {}
 
-        factores_cuotas = self.repositorio_company_seguros.obtener_factores_cuotas(cotizacion.company.id)
+        for cotizacion in cotizaciones:
+            id_company = cotizacion.company.id
 
-        detalles: list[DetalleDesglose] = []
+            if id_company not in factores:
+                factores[id_company] = self.repositorio_company_seguros.obtener_factores_cuotas(id_company)
 
-        for opcion in cotizacion.opciones:
-            totales = CalculadoraDesgloseUnidades.calcular_totales(cotizacion, opcion)
-            desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
-                cotizacion,
-                opcion,
-                desglose_reconstruccion,
-                cantidad_cuotas,
-                factores_cuotas,
-                valor_uf,
-            )
-            # El desglose por unidad solo incluye las unidades no descartadas
-            desglose = [unidad for unidad in desglose if not unidad.descartada]
-
-            # Cuota de la opción completa, como fila de referencia del Excel
-            cuota_referencia_uf = ServicioCalculoValorCuota.calcular_valor_cuota(
-                totales.prima_bruta, cantidad_cuotas, factores_cuotas
-            )
-            cuota_referencia_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(
-                cuota_referencia_uf, valor_uf
-            )
-
-            detalles.append(DetalleDesglose(
-                cotizacion=cotizacion,
-                opcion=opcion,
-                totales=totales,
-                desglose=desglose,
-                cuota_referencia_uf=cuota_referencia_uf,
-                cuota_referencia_pesos=cuota_referencia_pesos,
-            ))
-
-        return detalles
+        return factores
 
     def __encabezado(
         self,

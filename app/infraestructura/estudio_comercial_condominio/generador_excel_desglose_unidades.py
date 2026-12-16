@@ -9,6 +9,7 @@ from app.dominio.cotizacion.cotizacion import Cotizacion
 from app.dominio.cotizacion.opcion_cobertura import INCENDIO, INCENDIO_SISMO, OpcionCobertura
 from app.dominio.estudio_comercial.desglose_unidades.desglose_unidad import DesgloseUnidad
 from app.dominio.estudio_comercial.desglose_unidades.totales_prima import TotalesPrima
+from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.desglose_reconstruccion_unidad import DesgloseReconstruccionUnidad
 from app.infraestructura.lib.estilo_excel import (
     COLORES_GRUPO,
     COLOR_REFERENCIA,
@@ -25,11 +26,11 @@ from app.infraestructura.lib.estilo_excel import (
 
 HOJA_PRORRATEO = 'Prorrateo metros cuadrados'
 
-# Hoja por cada opción de cobertura. Los nombres son fijos y menores a los
-# 31 caracteres que permite Excel.
-HOJAS_COBERTURA = (
-    (INCENDIO, 'Incendio'),
-    (INCENDIO_SISMO, 'Incendio + Sismo'),
+# Etiquetas de las opciones de cobertura dentro de una hoja de monto. Siguen el
+# orden del Excel de referencia: primero solo incendio y luego incendio + sismo.
+COBERTURAS_HOJA = (
+    (INCENDIO, 'COBERTURA INCENDIO + ADICIONALES'),
+    (INCENDIO_SISMO, 'COBERTURA INCENDIO + ADICIONALES + SISMO'),
 )
 
 # Hoja «Prorrateo metros cuadrados»
@@ -41,7 +42,7 @@ COLUMNAS_PRORRATEO = (
     'Monto asegurado (UF)',
 )
 
-# Hojas de cobertura
+# Hojas de monto: columnas compartidas por todas las coberturas
 COLUMNAS_COMPARTIDAS = (
     'Unidad',
     'Monto asegurado (UF)',
@@ -56,11 +57,17 @@ COLUMNAS_COTIZACION = (
 
 ETIQUETA_TOTALES = 'TOTAL'
 ETIQUETA_REFERENCIA = 'TOTALES COTIZACIÓN (referencia)'
+ETIQUETA_SIN_MONTOS = 'No hay montos configurados para el desglose'
 
 FILA_TITULO = 1
 FILA_INFORMACION = 2
 FILA_RESUMEN = 3
 FILA_VACIA = 4
+
+# Encabezado de tres niveles de las hojas de monto
+FILA_COBERTURAS = FILA_VACIA + 1
+FILA_COMPANIAS = FILA_COBERTURAS + 1
+FILA_ENCABEZADOS = FILA_COMPANIAS + 1
 
 
 @dataclass
@@ -75,13 +82,30 @@ class DetalleDesglose:
     cuota_referencia_pesos: float
 
 
+@dataclass
+class EscenarioMonto:
+    """Un monto asegurado total del que cuelga una hoja del Excel.
+
+    `etiqueta` es el nombre de la hoja («Monto sugerido», «Monto 400000 UF», ...).
+    `total_monto` es el monto asegurado total repartido entre las unidades y
+    `detalles` los desgloses de cada cotización y opción de cobertura sobre ese
+    monto, alineados posición a posición por unidad.
+    """
+
+    etiqueta: str
+    total_monto: float
+    detalles: list[DetalleDesglose]
+
+
 class GeneradorExcelDesgloseUnidades:
     """Genera el Excel con el desglose por unidad de una solicitud de unidades.
 
-    Dos hojas de alícuota más una hoja por opción de cobertura: «Incendio» y
-    «Incendio + Sismo». Cada hoja de cobertura agrupa a todas las compañías
-    que cotizaron esa opción, con su prima bruta repartida y el valor de la
-    cuota de cada unidad.
+    Una hoja de referencia «Prorrateo metros cuadrados» más una hoja por cada
+    monto configurado («Monto sugerido» y los montos de ejemplo del ejecutivo).
+    Cada hoja de monto agrupa las coberturas «Incendio + adicionales» e
+    «Incendio + adicionales + Sismo» lado a lado, y dentro de cada cobertura a
+    todas las compañías que cotizaron esa opción, con su prima bruta repartida y
+    el valor de la cuota de cada unidad.
 
     Solo se listan las unidades no descartadas; los totales suman las unidades
     mostradas.
@@ -93,23 +117,27 @@ class GeneradorExcelDesgloseUnidades:
     def generar(
         self,
         id_solicitud: int,
-        datos: list[DetalleDesglose],
+        unidades_base: list[DesgloseReconstruccionUnidad],
+        escenarios: list[EscenarioMonto],
         encabezado: dict,
     ) -> str:
-        # El desglose solo incluye las unidades no descartadas. Cada lista de
-        # desglose por opción se filtra igual, conservando el alineamiento
-        # posicional entre opciones.
-        datos = [
-            DetalleDesglose(
-                cotizacion=detalle.cotizacion,
-                opcion=detalle.opcion,
-                totales=detalle.totales,
-                desglose=[u for u in detalle.desglose if not u.descartada],
-                cuota_referencia_uf=detalle.cuota_referencia_uf,
-                cuota_referencia_pesos=detalle.cuota_referencia_pesos,
-            )
-            for detalle in datos
-        ]
+        # El desglose solo incluye las unidades no descartadas. Se filtra la
+        # referencia y cada lista de desglose por escenario, conservando el
+        # alineamiento posicional entre opciones.
+        unidades_base = [u for u in unidades_base if not u.descartada]
+
+        for escenario in escenarios:
+            escenario.detalles = [
+                DetalleDesglose(
+                    cotizacion=detalle.cotizacion,
+                    opcion=detalle.opcion,
+                    totales=detalle.totales,
+                    desglose=[u for u in detalle.desglose if not u.descartada],
+                    cuota_referencia_uf=detalle.cuota_referencia_uf,
+                    cuota_referencia_pesos=detalle.cuota_referencia_pesos,
+                )
+                for detalle in escenario.detalles
+            ]
 
         nombre = f'desglose_unidades_solicitud_{id_solicitud}'
         carpeta = self.carpeta_base / nombre
@@ -119,16 +147,19 @@ class GeneradorExcelDesgloseUnidades:
 
         hoja_prorrateo = libro.active
         hoja_prorrateo.title = HOJA_PRORRATEO
-        self.__armar_hoja_prorrateo(hoja_prorrateo, datos, encabezado)
+        self.__armar_hoja_prorrateo(hoja_prorrateo, unidades_base, encabezado)
 
-        for tipo_cobertura, titulo_hoja in HOJAS_COBERTURA:
-            detalles = [d for d in datos if d.opcion.tipo_cobertura == tipo_cobertura]
-
-            if not detalles:
+        for escenario in escenarios:
+            if not escenario.detalles:
                 continue
 
-            hoja = libro.create_sheet(titulo_hoja)
-            self.__armar_hoja_cobertura(hoja, detalles, encabezado)
+            hoja = libro.create_sheet(escenario.etiqueta)
+            self.__armar_hoja_escenario(hoja, escenario, encabezado)
+
+        if not escenarios:
+            hoja = libro.create_sheet('Sin montos')
+            self.__escribir_bloque_encabezado(hoja, encabezado, len(COLUMNAS_COMPARTIDAS))
+            escribir_celda(hoja, FILA_ENCABEZADOS, 1, ETIQUETA_SIN_MONTOS, negrita=True)
 
         ruta = carpeta / f'{nombre}.xlsx'
         libro.save(ruta)
@@ -139,7 +170,12 @@ class GeneradorExcelDesgloseUnidades:
     # Hoja «Prorrateo metros cuadrados»
     # ------------------------------------------------------------------
 
-    def __armar_hoja_prorrateo(self, hoja, datos: list[DetalleDesglose], encabezado: dict) -> None:
+    def __armar_hoja_prorrateo(
+        self,
+        hoja,
+        unidades: list[DesgloseReconstruccionUnidad],
+        encabezado: dict,
+    ) -> None:
         cantidad_columnas = len(COLUMNAS_PRORRATEO)
         self.__escribir_bloque_encabezado(hoja, encabezado, cantidad_columnas)
 
@@ -147,7 +183,6 @@ class GeneradorExcelDesgloseUnidades:
         for columna, texto in enumerate(COLUMNAS_PRORRATEO, start=1):
             escribir_encabezado(hoja, fila_encabezados, columna, texto)
 
-        unidades = datos[0].desglose if datos else []
         fila = fila_encabezados + 1
 
         for indice, unidad in enumerate(unidades):
@@ -158,7 +193,13 @@ class GeneradorExcelDesgloseUnidades:
         hoja.freeze_panes = hoja.cell(row=fila_encabezados + 1, column=1)
         self.__ajustar_anchos(hoja, cantidad_columnas, (18, 18, 26, 26, 22))
 
-    def __escribir_fila_prorrateo(self, hoja, fila: int, unidad: DesgloseUnidad, indice: int) -> None:
+    def __escribir_fila_prorrateo(
+        self,
+        hoja,
+        fila: int,
+        unidad: DesgloseReconstruccionUnidad,
+        indice: int,
+    ) -> None:
         relleno = 'F7F9FC' if indice % 2 == 0 else None
 
         escribir_celda(hoja, fila, 1, unidad.identificador_unidad, negrita=True, color_relleno=relleno)
@@ -167,7 +208,12 @@ class GeneradorExcelDesgloseUnidades:
         escribir_celda(hoja, fila, 4, unidad.monto_asegurado_sugerido, FORMATO_MONTO_UF, color_relleno=relleno)
         escribir_celda(hoja, fila, 5, unidad.monto_asegurado, FORMATO_MONTO_UF, color_relleno=relleno)
 
-    def __escribir_totales_prorrateo(self, hoja, fila: int, unidades: list[DesgloseUnidad]) -> None:
+    def __escribir_totales_prorrateo(
+        self,
+        hoja,
+        fila: int,
+        unidades: list[DesgloseReconstruccionUnidad],
+    ) -> None:
         escribir_celda(hoja, fila, 1, ETIQUETA_TOTALES, negrita=True, color_relleno=COLOR_TOTAL)
         escribir_celda(
             hoja, fila, 2, sum(u.prorrateo or 0.0 for u in unidades),
@@ -187,28 +233,65 @@ class GeneradorExcelDesgloseUnidades:
         )
 
     # ------------------------------------------------------------------
-    # Hoja por opción de cobertura
+    # Hoja por monto configurado
     # ------------------------------------------------------------------
 
-    def __armar_hoja_cobertura(self, hoja, datos: list[DetalleDesglose], encabezado: dict) -> None:
+    @staticmethod
+    def __bloques_cobertura(detalles: list[DetalleDesglose]) -> list[tuple[str, list[DetalleDesglose]]]:
+        """Agrupa los detalles por opción de cobertura, en el orden del Excel."""
+
+        bloques: list[tuple[str, list[DetalleDesglose]]] = []
+
+        for tipo_cobertura, etiqueta in COBERTURAS_HOJA:
+            sub = [d for d in detalles if d.opcion.tipo_cobertura == tipo_cobertura]
+
+            if sub:
+                bloques.append((etiqueta, sub))
+
+        return bloques
+
+    def __armar_hoja_escenario(
+        self,
+        hoja,
+        escenario: EscenarioMonto,
+        encabezado: dict,
+    ) -> None:
+        bloques = self.__bloques_cobertura(escenario.detalles)
+        detalles_ordenados = [d for _, sub in bloques for d in sub]
+
         cantidad_compartidas = len(COLUMNAS_COMPARTIDAS)
-        cantidad_columnas = cantidad_compartidas + len(datos) * len(COLUMNAS_COTIZACION)
+        cantidad_columnas = cantidad_compartidas + len(detalles_ordenados) * len(COLUMNAS_COTIZACION)
 
-        self.__escribir_bloque_encabezado(hoja, encabezado, cantidad_columnas)
-
-        fila_grupos = FILA_VACIA + 1
-        fila_encabezados = fila_grupos + 1
-
-        escribir_grupo(
-            hoja, fila_grupos, 1, cantidad_compartidas, 'Unidades', COLORES_GRUPO[0]
+        self.__escribir_bloque_encabezado(
+            hoja, encabezado, cantidad_columnas, total_monto=escenario.total_monto
         )
 
-        for indice, detalle in enumerate(datos):
+        # Encabezado de coberturas (bloques lado a lado)
+        escribir_grupo(
+            hoja, FILA_COBERTURAS, 1, cantidad_compartidas,
+            escenario.etiqueta, COLORES_GRUPO[0],
+        )
+
+        inicio = cantidad_compartidas + 1
+        for indice_bloque, (etiqueta, sub) in enumerate(bloques):
+            fin = inicio + len(sub) * len(COLUMNAS_COTIZACION) - 1
+            escribir_grupo(
+                hoja, FILA_COBERTURAS, inicio, fin, etiqueta,
+                COLORES_GRUPO[(indice_bloque + 1) % len(COLORES_GRUPO)],
+            )
+            inicio = fin + 1
+
+        # Encabezado de compañías
+        escribir_grupo(
+            hoja, FILA_COMPANIAS, 1, cantidad_compartidas, 'Unidades', COLORES_GRUPO[0]
+        )
+
+        for indice, detalle in enumerate(detalles_ordenados):
             inicio = cantidad_compartidas + 1 + indice * len(COLUMNAS_COTIZACION)
             fin = inicio + len(COLUMNAS_COTIZACION) - 1
             escribir_grupo(
                 hoja,
-                fila_grupos,
+                FILA_COMPANIAS,
                 inicio,
                 fin,
                 detalle.cotizacion.company.nombre.upper(),
@@ -216,24 +299,24 @@ class GeneradorExcelDesgloseUnidades:
             )
 
         encabezados = list(COLUMNAS_COMPARTIDAS)
-        for _ in datos:
+        for _ in detalles_ordenados:
             encabezados.extend(COLUMNAS_COTIZACION)
 
         for columna, texto in enumerate(encabezados, start=1):
-            escribir_encabezado(hoja, fila_encabezados, columna, texto)
+            escribir_encabezado(hoja, FILA_ENCABEZADOS, columna, texto)
 
-        unidades = datos[0].desglose if datos else []
-        fila = fila_encabezados + 1
+        unidades = detalles_ordenados[0].desglose if detalles_ordenados else []
+        fila = FILA_ENCABEZADOS + 1
 
         for indice, unidad in enumerate(unidades):
-            filas_opcion = [detalle.desglose[indice] for detalle in datos]
+            filas_opcion = [detalle.desglose[indice] for detalle in detalles_ordenados]
             self.__escribir_fila_unidad(hoja, fila + indice, unidad, filas_opcion, indice)
 
         fila_totales = fila + len(unidades)
-        self.__escribir_fila_totales(hoja, fila_totales, datos)
-        self.__escribir_fila_referencia(hoja, fila_totales + 1, datos)
+        self.__escribir_fila_totales(hoja, fila_totales, detalles_ordenados)
+        self.__escribir_fila_referencia(hoja, fila_totales + 1, detalles_ordenados)
 
-        hoja.freeze_panes = hoja.cell(row=fila_encabezados + 1, column=1)
+        hoja.freeze_panes = hoja.cell(row=FILA_ENCABEZADOS + 1, column=1)
         self.__ajustar_anchos(hoja, cantidad_columnas, (18, 22, 26))
 
     def __escribir_fila_unidad(
@@ -326,7 +409,13 @@ class GeneradorExcelDesgloseUnidades:
     # Comunes
     # ------------------------------------------------------------------
 
-    def __escribir_bloque_encabezado(self, hoja, encabezado: dict, cantidad_columnas: int) -> None:
+    def __escribir_bloque_encabezado(
+        self,
+        hoja,
+        encabezado: dict,
+        cantidad_columnas: int,
+        total_monto: float | None = None,
+    ) -> None:
         escribir_titulo(hoja, FILA_TITULO, 'Desglose por unidad', cantidad_columnas)
 
         cliente = encabezado.get('cliente') or '—'
@@ -341,23 +430,19 @@ class GeneradorExcelDesgloseUnidades:
             cantidad_columnas,
         )
 
+        monto = encabezado.get('monto_asegurado_total') if total_monto is None else total_monto
+
         escribir_linea_informativa(
             hoja,
             FILA_RESUMEN,
             (
                 f'Unidades: {encabezado.get("cantidad_unidades", 0)}'
-                f'   ·   Monto asegurado total: {encabezado.get("monto_asegurado_total")} UF'
+                f'   ·   Monto asegurado total: {monto} UF'
                 f'   ·   Cuotas: {encabezado.get("cantidad_cuotas", 0)}'
                 f'   ·   Valor UF: ${encabezado.get("valor_uf")}'
             ),
             cantidad_columnas,
         )
-
-    @staticmethod
-    def __numero(valor, decimales: int = 3) -> str:
-        if valor is None:
-            return '—'
-        return f'{valor:,.{decimales}f}'.replace(',', '.')
 
     @staticmethod
     def __ajustar_anchos(hoja, cantidad_columnas: int, anchos: tuple[int, ...]) -> None:

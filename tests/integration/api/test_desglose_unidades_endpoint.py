@@ -10,8 +10,10 @@ from app.aplicacion.evaluacion_proyectos.use_cases.generar_desglose_unidades imp
 from app.dominio.cotizacion.opcion_cobertura import INCENDIO_SISMO, OpcionCobertura
 from app.dominio.estudio_comercial.desglose_unidades.desglose_unidad import DesgloseUnidad
 from app.dominio.estudio_comercial.desglose_unidades.totales_prima import TotalesPrima
+from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.desglose_reconstruccion_unidad import DesgloseReconstruccionUnidad
 from app.infraestructura.estudio_comercial_condominio.generador_excel_desglose_unidades import (
     DetalleDesglose,
+    EscenarioMonto,
     GeneradorExcelDesgloseUnidades,
 )
 from app.presentacion.api.auth.dependencias.get_current_user import get_current_user
@@ -101,9 +103,43 @@ def _encabezado():
     }
 
 
+def _unidades_base():
+    return [
+        DesgloseReconstruccionUnidad(
+            identificador_unidad='Depto 1',
+            prorrateo=0.030456521,
+            fila_origen=2,
+            monto_reconstruccion=144.97,
+            monto_asegurado_sugerido=200.0,
+            prorrateo_pago=0.3333333333333333,
+            monto_asegurado=200.0,
+        ),
+        DesgloseReconstruccionUnidad(
+            identificador_unidad='Depto 2',
+            prorrateo=0.069543479,
+            fila_origen=3,
+            monto_reconstruccion=331.03,
+            monto_asegurado_sugerido=400.0,
+            prorrateo_pago=0.6666666666666666,
+            monto_asegurado=400.0,
+            descartada=True,
+        ),
+    ]
+
+
+def _escenarios():
+    return [
+        EscenarioMonto(
+            etiqueta='Monto sugerido',
+            total_monto=600.0,
+            detalles=_datos_desglose(),
+        )
+    ]
+
+
 def _ruta_xlsx(tmp_path) -> str:
     generador = GeneradorExcelDesgloseUnidades(carpeta_base=str(tmp_path))
-    return generador.generar(10, _datos_desglose(), _encabezado())
+    return generador.generar(10, _unidades_base(), _escenarios(), _encabezado())
 
 
 @pytest.fixture
@@ -184,13 +220,18 @@ class TestGenerarDesgloseUnidadesEndpoint:
         assert hoja_prorrateo['A6'].value == 'Depto 1'
         assert hoja_prorrateo['A7'].value == 'TOTAL'
 
-        hoja_desglose = libro['Incendio + Sismo']
-        assert [celda.value for celda in hoja_desglose[6]] == [
+        hoja_desglose = libro['Monto sugerido']
+        # Encabezado de 3 niveles: coberturas (fila 5), compañías (fila 6) y
+        # columnas (fila 7). Los datos arrancan en la fila 8.
+        assert hoja_desglose['A5'].value == 'Monto sugerido'
+        assert hoja_desglose['D5'].value == 'COBERTURA INCENDIO + ADICIONALES + SISMO'
+        assert hoja_desglose['D6'].value == 'COMPANY'
+        assert [celda.value for celda in hoja_desglose[7]] == [
             'Unidad', 'Monto asegurado (UF)', 'Prorrateo por monto asegurado',
             'Prima bruta (UF)', 'Valor cuota (UF)', 'Valor cuota (CLP)',
         ]
-        assert hoja_desglose['A7'].value == 'Depto 1'
-        assert hoja_desglose['A8'].value == 'TOTAL'
+        assert hoja_desglose['A8'].value == 'Depto 1'
+        assert hoja_desglose['A9'].value == 'TOTAL'
 
         valores = {
             celda.value

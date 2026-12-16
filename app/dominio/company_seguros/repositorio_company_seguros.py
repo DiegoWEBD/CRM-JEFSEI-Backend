@@ -48,3 +48,24 @@ class RepositorioCompanySeguros(ABC):
         self, id_company: int, factores: list[tuple[int, float]]
     ) -> None:
         pass
+
+    @abstractmethod
+    def obtener_prima_neta_minima_unidades(self, id_company: int) -> float | None:
+        """Prima neta minima (UF) del seguro individual de unidades de la compania.
+
+        `None` cuando la compania no define minimo (no se aplica piso).
+        """
+
+        pass
+
+    @abstractmethod
+    def actualizar_prima_neta_minima_unidades(
+        self, id_company: int, prima_neta_minima: float | None
+    ) -> None:
+        """Guarda o elimina la prima neta minima del seguro individual de unidades.
+
+        Con `prima_neta_minima` en `None` se elimina la configuracion y la
+        compania deja de aplicar piso de prima neta.
+        """
+
+        pass
