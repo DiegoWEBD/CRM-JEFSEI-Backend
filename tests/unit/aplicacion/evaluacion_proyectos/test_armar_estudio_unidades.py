@@ -552,3 +552,115 @@ class TestGenerarDocumentoEstudioUnidades:
         render_mock.assert_called_once()
         assert str(render_mock.call_args[0][1]) == ruta
         assert ruta.endswith(f'estudio_unidades_id_{resultado.id_prospecto}.pptx')
+
+    def test_frase_diferencia_colectiva_nombra_mas_barata(self):
+        """Con seguro colectivo la frase nombra a la compañía más barata."""
+
+        from app.dominio.estudio_comercial.estudio_unidades.estudio_unidades_result.estudio_unidades_result import EstudioUnidadesResult
+        from app.dominio.estudio_comercial.estudio_unidades.valorizacion_unidades.valorizacion_unidades import ValorizacionUnidades
+        from app.dominio.estudio_comercial.estudio_unidades.grupo_unidades.grupo_unidades import GrupoUnidades
+        from app.dominio.estudio_comercial.estudio_unidades.prima_company.prima_company import PrimaCompany
+        from app.dominio.estudio_comercial.estudio_unidades.total_company.total_company import TotalCompany
+
+        resultado = EstudioUnidadesResult(
+            id_prospecto=5,
+            nombre_condominio='CONDOMINIO PRUEBA',
+            direccion='Av. Prueba 123',
+            comuna='Prueba',
+            year_construccion=2010,
+            numero_pisos=4,
+            numero_torres=2,
+            materialidad='Hormigón armado',
+            metros_cuadrados=1000.0,
+            cantidad_unidades=79,
+            valorizacion=ValorizacionUnidades(
+                uf_por_metro_cuadrado=10.0,
+                metros_cuadrados=1000.0,
+                valor_reconstruccion=11900.0,
+                monto_asegurado_total_uf=80200.0,
+                monto_asegurado_total_pesos=80200.0 * 39000.0,
+                monto_asegurado_sugerido_total=80200.0,
+            ),
+        )
+        resultado.tipo_seguro = 'colectiva'
+
+        grupo = GrupoUnidades(
+            monto_asegurado=1000.0,
+            cantidad_unidades=62,
+            monto_total_uf=62000.0,
+            monto_total_pesos=62000.0 * 39000.0,
+            prorrateo_pago=0.773,
+        )
+        grupo.m2_maximo = 62.5
+        grupo.costo_reconstruccion_maximo = 930.0
+        grupo.primas = [
+            PrimaCompany(1, 'FID SEGUROS', 'incendio', '', 48.20, 4.38, 170820.0, 0.78, 0.07, 2730.0),
+            PrimaCompany(2, 'ZURICH', 'incendio', '', 61.24, 5.57, 217230.0, 0.99, 0.09, 3510.0),
+        ]
+        resultado.grupos = [grupo]
+        resultado.totales = [
+            TotalCompany(1, 'FID SEGUROS', 'incendio', '', 48.20, 4.38, 170820.0),
+            TotalCompany(2, 'ZURICH', 'incendio', '', 61.24, 5.57, 217230.0),
+        ]
+
+        uc, _, _ = _use_case()
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=11, valor_uf=39000.0)
+
+        assert contexto['diferencia_pct'] == '21,29 %'
+        assert contexto['frase_diferencia'] == 'FID SEGUROS es alrededor de 21,29 % más económica en todos los tipos de departamento.'
+
+    def test_frase_diferencia_individual_es_neutral(self):
+        """Con seguro individual la frase es neutral (el piso de prima puede alterar el orden)."""
+
+        from app.dominio.estudio_comercial.estudio_unidades.estudio_unidades_result.estudio_unidades_result import EstudioUnidadesResult
+        from app.dominio.estudio_comercial.estudio_unidades.valorizacion_unidades.valorizacion_unidades import ValorizacionUnidades
+        from app.dominio.estudio_comercial.estudio_unidades.grupo_unidades.grupo_unidades import GrupoUnidades
+        from app.dominio.estudio_comercial.estudio_unidades.prima_company.prima_company import PrimaCompany
+        from app.dominio.estudio_comercial.estudio_unidades.total_company.total_company import TotalCompany
+
+        resultado = EstudioUnidadesResult(
+            id_prospecto=5,
+            nombre_condominio='CONDOMINIO PRUEBA',
+            direccion='Av. Prueba 123',
+            comuna='Prueba',
+            year_construccion=2010,
+            numero_pisos=4,
+            numero_torres=2,
+            materialidad='Hormigón armado',
+            metros_cuadrados=1000.0,
+            cantidad_unidades=79,
+            valorizacion=ValorizacionUnidades(
+                uf_por_metro_cuadrado=10.0,
+                metros_cuadrados=1000.0,
+                valor_reconstruccion=11900.0,
+                monto_asegurado_total_uf=80200.0,
+                monto_asegurado_total_pesos=80200.0 * 39000.0,
+                monto_asegurado_sugerido_total=80200.0,
+            ),
+        )
+        resultado.tipo_seguro = 'individual'
+
+        grupo = GrupoUnidades(
+            monto_asegurado=1000.0,
+            cantidad_unidades=62,
+            monto_total_uf=62000.0,
+            monto_total_pesos=62000.0 * 39000.0,
+            prorrateo_pago=0.773,
+        )
+        grupo.m2_maximo = 62.5
+        grupo.costo_reconstruccion_maximo = 930.0
+        grupo.primas = [
+            PrimaCompany(1, 'FID SEGUROS', 'incendio', '', 48.20, 4.38, 170820.0, 0.78, 0.07, 2730.0),
+            PrimaCompany(2, 'ZURICH', 'incendio', '', 61.24, 5.57, 217230.0, 0.99, 0.09, 3510.0),
+        ]
+        resultado.grupos = [grupo]
+        resultado.totales = [
+            TotalCompany(1, 'FID SEGUROS', 'incendio', '', 48.20, 4.38, 170820.0),
+            TotalCompany(2, 'ZURICH', 'incendio', '', 61.24, 5.57, 217230.0),
+        ]
+
+        uc, _, _ = _use_case()
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=11, valor_uf=39000.0)
+
+        assert contexto['diferencia_pct'] == '21,29 %'
+        assert contexto['frase_diferencia'] == 'La diferencia entre compañías es de 21,29 %.'

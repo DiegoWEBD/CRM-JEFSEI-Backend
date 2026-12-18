@@ -201,3 +201,24 @@ class TestRenderizarPlantillaConTablas:
         assert _texto(tabla_costos, 1, 0) == 'Tipo 1 · UF 1000'
         assert _texto(tabla_costos, 3, 1) == '30'
         assert _texto(tabla_costos, 4, 0) == 'Total condominio'
+
+    def test_tabla_companias_dinamica_tres_companies(self, tmp_path):
+        salida = tmp_path / 'salida.pptx'
+        contexto = {
+            'tipos': [
+                {'cantidad_unidades': '5', 'm2_unidad': '50', 'costo_reconstruccion': '900', 'monto_asegurado': '1000',
+                 'company_1_prima_anual': '1', 'company_1_cuota': '10', 'company_2_prima_anual': '2', 'company_2_cuota': '20', 'company_3_prima_anual': '3', 'company_3_cuota': '30'},
+            ],
+            'total': {'cantidad_unidades': '5', 'company_1_prima_anual': '10', 'company_1_cuota': '100', 'company_2_prima_anual': '20', 'company_2_cuota': '200', 'company_3_prima_anual': '30', 'company_3_cuota': '300'},
+            'companies_table': [{'nombre': 'A'}, {'nombre': 'B'}, {'nombre': 'C'}],
+        }
+        renderizar_plantilla_pptx(PLANTILLA, salida, contexto)
+        p = Presentation(salida)
+        tablas = [s.table for sl in p.slides for s in sl.shapes if s.has_table]
+        tabla = tablas[1]
+        assert len(tabla.columns) == 8
+        assert _texto(tabla, 0, 2) == 'A anual'
+        assert _texto(tabla, 0, 4) == 'B anual'
+        assert _texto(tabla, 0, 6) == 'C anual'
+        assert _texto(tabla, 1, 3) == '10'
+        assert _texto(tabla, 1, 7) == '30'

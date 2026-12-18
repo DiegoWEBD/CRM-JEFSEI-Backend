@@ -135,6 +135,14 @@ def renderizar_plantilla_pptx(ruta_plantilla, ruta_salida, contexto):
                 renderizar_parrafo(parrafo, contexto_plano)
 
         for tabla, plantilla_tipo, plantilla_total in tablas:
+            if _es_tabla_companias(plantilla_tipo) or _es_tabla_companias(_texto_de_fila(tabla.rows[0], tabla)):
+                companies = contexto.get('companies_table', [])
+                n = max(len(companies), 1)
+                _ajustar_columnas_companias(tabla, n)
+                plantilla_tipo = _expandir_fila_companias(plantilla_tipo, n)
+                plantilla_total = _expandir_fila_companias(plantilla_total, n)
+                _rellenar_encabezado_companias(tabla, companies)
+
             completar_tabla(
                 tabla,
                 plantilla_tipo,
@@ -142,6 +150,9 @@ def renderizar_plantilla_pptx(ruta_plantilla, ruta_salida, contexto):
                 plantilla_total,
                 contexto.get('total', {}),
             )
+
+    if len(contexto.get('companies_table', [])) <= 1 and len(presentacion.slides) >= 10:
+        _eliminar_diapositiva(presentacion, 9)
 
     presentacion.save(ruta_salida)
 
@@ -235,6 +246,113 @@ def _clonar_fila(tabla, indice_plantilla: int, indice_destino: int) -> None:
 
 def _eliminar_fila(tabla, indice: int) -> None:
     tabla._tbl.remove(tabla.rows[indice]._tr)
+
+
+def _es_tabla_companias(textos_fila: list[str]) -> bool:
+    """Tabla que tiene columnas dinámicas por compañía."""
+
+    return any('company_' in texto for texto in textos_fila)
+
+
+def _ajustar_columnas_companias(tabla, cantidad_companies: int) -> None:
+    """Ajusta la tabla para tener N parejas de columnas de compañía.
+
+    La plantilla tiene 2 columnas fijas (Tipo, Deptos.) y parejas plantilla
+    (anual, cuota). Se clonan o eliminan parejas para llegar a N, y se
+    redistribuyen anchos para mantener el ancho total de la tabla.
+    """
+
+    columnas_fijas = 2
+    columnas_por_company = 2
+    cantidad_actual = (len(tabla.columns) - columnas_fijas) // columnas_por_company
+    cantidad_objetivo = max(cantidad_companies, 1)
+
+    tbl = tabla._tbl
+    grid = tbl.tblGrid
+    grid_cols = list(grid.gridCol_lst)
+
+    ancho_total = sum(int(c.w) for c in grid_cols)
+    ancho_fijas = sum(int(grid_cols[i].w) for i in range(columnas_fijas))
+
+    while cantidad_actual < cantidad_objetivo:
+        for offset in range(columnas_por_company):
+            idx = columnas_fijas + (cantidad_actual - 1) * columnas_por_company + offset
+            nueva = deepcopy(grid_cols[idx])
+            grid.append(nueva)
+        for fila in tabla.rows:
+            tr = fila._tr
+            tcs = list(tr.tc_lst)
+            for offset in range(columnas_por_company):
+                idx = columnas_fijas + (cantidad_actual - 1) * columnas_por_company + offset
+                nueva_tc = deepcopy(tcs[idx])
+                tr.append(nueva_tc)
+        cantidad_actual += 1
+        grid_cols = list(grid.gridCol_lst)
+
+    while cantidad_actual > cantidad_objetivo:
+        grid_cols = list(grid.gridCol_lst)
+        for offset in range(columnas_por_company - 1, -1, -1):
+            idx = columnas_fijas + (cantidad_actual - 1) * columnas_por_company + offset
+            grid.remove(grid_cols[idx])
+        for fila in tabla.rows:
+            tr = fila._tr
+            tcs = list(tr.tc_lst)
+            for offset in range(columnas_por_company - 1, -1, -1):
+                idx = columnas_fijas + (cantidad_actual - 1) * columnas_por_company + offset
+                tr.remove(tcs[idx])
+        cantidad_actual -= 1
+
+    # Redistribuir anchos de columnas de compañía para ocupar el ancho total
+    grid_cols = list(grid.gridCol_lst)
+    ancho_disponible = ancho_total - ancho_fijas
+    cantidad_cols_company = cantidad_objetivo * columnas_por_company
+    if cantidad_cols_company > 0:
+        ancho_base = ancho_disponible // cantidad_cols_company
+        resto = ancho_disponible - ancho_base * cantidad_cols_company
+        for i in range(cantidad_cols_company):
+            idx = columnas_fijas + i
+            grid_cols[idx].w = ancho_base + (1 if i < resto else 0)
+
+
+def _expandir_fila_companias(textos_plantilla: list[str], cantidad_companies: int) -> list[str]:
+    """Expande una fila plantilla (con 1 pareja de compañía) a N parejas."""
+
+    columnas_fijas = 2
+    columnas_por_company = 2
+    fijas = textos_plantilla[:columnas_fijas]
+    plantilla_par = textos_plantilla[columnas_fijas:columnas_fijas + columnas_por_company]
+
+    resultado = list(fijas)
+    for indice in range(1, cantidad_companies + 1):
+        for texto in plantilla_par:
+            reemplazado = re.sub(r'company_1_', f'company_{indice}_', texto)
+            resultado.append(reemplazado)
+
+    return resultado
+
+
+def _rellenar_encabezado_companias(tabla, companies: list[dict[str, object]]) -> None:
+    """Rellena la fila de encabezado con los nombres de las compañías."""
+
+    fila_header = tabla.rows[0]
+    for j, company in enumerate(companies, start=1):
+        col_anual = 2 + (j - 1) * 2
+        col_cuota = col_anual + 1
+        nombre = str(company.get('nombre', ''))
+        if col_anual < len(tabla.columns):
+            _escribir_celda(fila_header.cells[col_anual], f'{nombre} anual')
+        if col_cuota < len(tabla.columns):
+            _escribir_celda(fila_header.cells[col_cuota], f'{nombre} cuota')
+
+
+def _eliminar_diapositiva(presentacion, indice: int) -> None:
+    """Elimina una diapositiva por índice (0-based)."""
+
+    sld_id_lst = presentacion.slides._sldIdLst
+    sld_id = sld_id_lst[indice]
+    r_id = sld_id.rId
+    presentacion.part.drop_rel(r_id)
+    sld_id_lst.remove(sld_id)
 
 
 PATRON_FILA_MARCADOR = re.compile(r'\{\{\s*fila\d+_([^}]*?)\s*\}\}')
@@ -805,10 +923,10 @@ class ArmarEstudioUnidadesUseCase:
         tipos_visibles = grupos_ordenados[:3]
         hay_mas_tipos = len(grupos_ordenados) > 3
 
-        # Dos compañías más baratas
-        companies = seleccionar_companies_baratas(resultado.totales)
-        company_1 = companies[0] if len(companies) > 0 else None
-        company_2 = companies[1] if len(companies) > 1 else None
+        # Las 2 compañías más baratas para tabla y diapositiva 10
+        companies_top2 = sorted(resultado.totales, key=lambda t: t.prima_anual_uf)[:2]
+        company_1 = companies_top2[0] if len(companies_top2) > 0 else None
+        company_2 = companies_top2[1] if len(companies_top2) > 1 else None
 
         # Diferencia entre compañías
         diferencia_pct = ''
@@ -823,10 +941,10 @@ class ArmarEstudioUnidadesUseCase:
         # Frase de diferencia segun tipo de seguro
         if diferencia_pct:
             if resultado.tipo_seguro == 'individual':
-                frase_diferencia = f'La diferencia entre companias es de {diferencia_pct}.'
+                frase_diferencia = f'La diferencia entre compañías es de {diferencia_pct}.'
             else:
                 nombre_mas_barata = company_1.nombre_company if company_1 else ''
-                frase_diferencia = f'{nombre_mas_barata} es alrededor de {diferencia_pct} mas economica en todos los tipos de departamento.'
+                frase_diferencia = f'{nombre_mas_barata} es alrededor de {diferencia_pct} más económica en todos los tipos de departamento.'
         else:
             frase_diferencia = ''
 
@@ -847,29 +965,27 @@ class ArmarEstudioUnidadesUseCase:
         costo_m2_con_iva = convertir_numero_a_formato_chileno(valorizacion.uf_por_metro_cuadrado * (1 + IVA))
         iva_pct = f'{int(IVA * 100)}%'
 
-        # Tipos para la tabla
+        # Tipos para la tabla (todas las compañías)
         tipos: list[dict[str, object]] = []
         for i, grupo in enumerate(tipos_visibles, start=1):
-
-
             tipo: dict[str, object] = {
                 'cantidad_unidades': str(grupo.cantidad_unidades),
                 'm2_unidad': convertir_numero_a_formato_chileno(grupo.m2_maximo),
                 'costo_reconstruccion': convertir_numero_a_formato_chileno(grupo.costo_reconstruccion_maximo),
                 'monto_asegurado': convertir_numero_a_formato_chileno(grupo.monto_asegurado),
             }
-            for j, company in enumerate(companies, start=1):
+            for j, company in enumerate(companies_top2, start=1):
                 prima = next((p for p in grupo.primas if p.id_company == company.id_company), None)
                 if prima:
                     tipo[f'company_{j}_prima_anual'] = convertir_numero_a_formato_chileno(prima.prima_anual_unidad_uf)
                     tipo[f'company_{j}_cuota'] = f'${convertir_numero_a_formato_chileno(prima.cuota_unidad_pesos, decimales=0)}'
             tipos.append(tipo)
 
-        # Total
+        # Total (todas las compañías)
         total: dict[str, object] = {
             'cantidad_unidades': str(sum(g.cantidad_unidades for g in resultado.grupos)),
         }
-        for j, company in enumerate(companies, start=1):
+        for j, company in enumerate(companies_top2, start=1):
             total[f'company_{j}_prima_anual'] = convertir_numero_a_formato_chileno(company.prima_anual_uf)
             total[f'company_{j}_cuota'] = f'${convertir_numero_a_formato_chileno(company.cuota_pesos, decimales=0)}'
 
@@ -906,5 +1022,6 @@ class ArmarEstudioUnidadesUseCase:
             'valor_uf': convertir_numero_a_formato_chileno(valor_uf),
             'tipos': tipos,
             'total': total,
+            'companies_table': [{'nombre': c.nombre_company} for c in companies_top2],
             **valores_tipo,
         }
