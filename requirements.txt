@@ -42,8 +42,16 @@ lxml==6.1.1
     # via
     #   docxtpl
     #   python-docx
+    #   python-pptx
 markupsafe==3.0.3
     # via jinja2
+packaging==26.3
+    # via
+    #   build
+    #   pytest
+    #   wheel
+pillow==13.0.0
+    # via python-pptx
 openpyxl==3.1.5
     # via -r requirements.in
 psycopg[binary]==3.3.4
@@ -75,6 +83,8 @@ python-dotenv==1.2.2
     #   uvicorn
 python-multipart==0.0.32
     # via -r requirements.in
+python-pptx==1.0.2
+    # via -r requirements.in
 pyyaml==6.0.3
     # via uvicorn
 six==1.17.0
@@ -87,6 +97,7 @@ typing-extensions==4.16.0
     #   pydantic
     #   pydantic-core
     #   python-docx
+    #   python-pptx
     #   typing-inspection
 typing-inspection==0.4.2
     # via
@@ -105,3 +116,5 @@ watchfiles==1.2.0
     # via uvicorn
 websockets==16.1.1
     # via uvicorn
+xlsxwriter==3.3.6
+    # via python-pptx

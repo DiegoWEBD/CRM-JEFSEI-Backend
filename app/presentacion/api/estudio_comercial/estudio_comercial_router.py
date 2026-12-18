@@ -68,7 +68,8 @@ def armar_estudio_unidades(
 
     ruta_archivo = use_case.generar_documento(
         resultado=resultado,
-        valor_uf=request.valor_uf
+        valor_uf=request.valor_uf,
+        cantidad_cuotas=request.cantidad_cuotas,
     )
 
     with open(ruta_archivo, 'rb') as f:
@@ -77,7 +78,7 @@ def armar_estudio_unidades(
 
     return {
         'archivo_base64': archivo_base64,
-        'nombre_archivo': f'estudio_unidades_{request.id_proceso_comercial}.docx',
+        'nombre_archivo': f'estudio_unidades_{request.id_proceso_comercial}.pptx',
     }
 
 

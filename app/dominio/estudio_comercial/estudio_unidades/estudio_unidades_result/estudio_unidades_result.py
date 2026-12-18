@@ -21,6 +21,8 @@ class EstudioUnidadesResult:
         cantidad_unidades: int,
         valorizacion: ValorizacionUnidades,
         id_prospecto: int,
+        numero_torres: int,
+        materialidad: str,
     ) -> None:
         self.id_prospecto = id_prospecto
         self.nombre_condominio = nombre_condominio
@@ -28,6 +30,8 @@ class EstudioUnidadesResult:
         self.comuna = comuna
         self.year_construccion = year_construccion
         self.numero_pisos = numero_pisos
+        self.numero_torres = numero_torres
+        self.materialidad = materialidad
         self.metros_cuadrados = metros_cuadrados
         self.cantidad_unidades = cantidad_unidades
         self.valorizacion = valorizacion
@@ -35,3 +39,4 @@ class EstudioUnidadesResult:
         self.grupos: list[GrupoUnidades] = []
         self.totales: list[TotalCompany] = []
         self.cantidad_unidades_descartadas = 0
+        self.tipo_seguro: str = 'colectiva'

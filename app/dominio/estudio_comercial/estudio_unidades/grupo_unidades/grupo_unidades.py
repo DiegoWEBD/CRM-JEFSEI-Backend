@@ -18,3 +18,5 @@ class GrupoUnidades:
         self.monto_total_pesos = monto_total_pesos
         self.prorrateo_pago = prorrateo_pago
         self.primas: list[PrimaCompany] = []
+        self.m2_maximo: float = 0.0
+        self.costo_reconstruccion_maximo: float = 0.0

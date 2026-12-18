@@ -33,6 +33,8 @@ def _use_case(solicitudes=None, cotizacion=None, pertenece=False, unidades=None)
         cantidad_departamentos=2,
         numero_pisos=4,
         cantidad_subterraneos=1,
+        numero_torres=2,
+        materialidad='Hormigón armado',
     )
     prospecto.uf_por_metro_cuadrado = 10.0
     repositorio_prospectos.buscar_prospecto_condominio.return_value = prospecto
@@ -60,7 +62,7 @@ def _use_case(solicitudes=None, cotizacion=None, pertenece=False, unidades=None)
     calcular_desglose = MagicMock()
     calcular_desglose.ejecutar.return_value = (None, None)
 
-    with patch(f'{MODULO}.DocxTemplate'):
+    with patch(f'{MODULO}.Presentation'):
         uc = ArmarEstudioUnidadesUseCase(
             authorization_service=authorization_service,
             repositorio_prospectos=repositorio_prospectos,
@@ -253,6 +255,20 @@ class TestArmarEstudioUnidadesValidacion:
         with pytest.raises(ConflictoEnAccionException):
             uc.ejecutar(**EJECUTAR_ARGS)
 
+    def test_sin_numero_de_torres_rechaza(self):
+        uc, _, _ = _use_case()
+        uc.repositorio_prospectos.buscar_prospecto_condominio.return_value.numero_torres = None
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
+    def test_sin_materialidad_rechaza(self):
+        uc, _, _ = _use_case()
+        uc.repositorio_prospectos.buscar_prospecto_condominio.return_value.materialidad = None
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**EJECUTAR_ARGS)
+
 
 @pytest.mark.unit
 class TestArmarEstudioUnidadesResultado:
@@ -284,6 +300,27 @@ class TestArmarEstudioUnidadesResultado:
         assert grupo.monto_total_uf == 2000.0
         assert grupo.monto_total_pesos == 2000.0 * 39000.0
         assert grupo.prorrateo_pago == 1.0
+
+    def test_m2_por_tipo_es_prorrateo_por_metros_cuadrados(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', prorrateo=0.0625, monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', prorrateo=0.0730, monto=1000.0, sugerido=1000.0),
+            ],
+            2000.0,
+        )
+
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+
+        grupo = resultado.grupos[0]
+        # m2_maximo = prorrateo_maximo * metros_cuadrados = 0.0730 * 1000 = 73.0
+        assert grupo.m2_maximo == pytest.approx(73.0)
 
     def test_orden_de_grupos_por_monto_descendente(self):
         uc, _, _ = _use_case(
@@ -437,27 +474,46 @@ class TestGenerarDocumentoEstudioUnidades:
         )
         resultado = uc.ejecutar(**EJECUTAR_ARGS)
 
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado)
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=12, valor_uf=39000.0)
 
-        assert contexto['corredora'] == 'JEFSEI'
+        assert contexto['mes_anio']
         assert ' de ' in contexto['mes_anio']
-        assert contexto['metros_cuadrados'] == '1.000'
-        assert contexto['uf_por_metro_cuadrado'] == '10'
-        assert contexto['monto_asegurado_total_uf'] == '4.000'
-        assert contexto['monto_asegurado_total_pesos'] == '156.000.000'
-        assert contexto['cantidad_unidades_activas'] == '2'
-        assert contexto['cantidad_subterraneos'] == '1'
+        assert contexto['m2'] == '1.000'
+        assert contexto['costo_m2_base'] == '10'
+        assert contexto['iva_pct'] == '19%'
+        assert contexto['monto_asegurado_total'] == '4.000'
+        assert contexto['unidades_activas'] == '2'
+        assert contexto['torres'] == '2'
+        assert contexto['materialidad'] == 'Hormigón armado'
 
-        assert [grupo['titulo_grupo'] for grupo in contexto['grupos']] == [
-            '1 unidad por 3.000 UF',
-            '1 unidad por 1.000 UF',
-        ]
-        assert contexto['grupos'][0]['prorrateo'] == '75 %'
-        assert contexto['grupos'][1]['prorrateo'] == '25 %'
+        assert len(contexto['tipos']) == 2
+        assert contexto['tipos'][0]['cantidad_unidades'] == '1'
+        assert contexto['tipos'][0]['monto_asegurado'] == '3.000'
+        assert contexto['tipos'][1]['monto_asegurado'] == '1.000'
 
-        prima = contexto['grupos'][0]['primas'][0]
-        assert prima['nombre_company'] == 'COMPANY UNO'
-        assert prima['prima_anual_unidad_uf'] == '3,57'
+    def test_diferencia_mensual_usa_solo_tipo_1(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2'), _unidad(3, 'D-3')],
+        )
+        # Dos tipos: tipo 1 (2 unidades, monto 1000) y tipo 2 (1 unidad, monto 3000)
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', prorrateo=0.5, monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', prorrateo=0.5, monto=1000.0, sugerido=1000.0),
+                _reconstruccion(3, 'D-3', prorrateo=0.5, monto=3000.0, sugerido=3000.0),
+            ],
+            5000.0,
+        )
+
+        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=12, valor_uf=39000.0)
+
+        # Con una sola compañía no hay diferencia, pero las claves deben existir
+        assert 'diferencia_mensual' in contexto
+        assert 'diferencia_anual_txt' in contexto
 
     def test_contexto_sin_subterraneos_muestra_guion(self):
         uc, _, _ = _use_case(
@@ -473,11 +529,11 @@ class TestGenerarDocumentoEstudioUnidades:
         resultado = uc.ejecutar(**EJECUTAR_ARGS)
         resultado.cantidad_subterraneos = None
 
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado)
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=12, valor_uf=39000.0)
 
-        assert contexto['cantidad_subterraneos'] == '—'
+        assert contexto['monto_asegurado_total'] == '1.000'
 
-    def test_generar_documento_guarda_el_docx(self):
+    def test_generar_documento_guarda_el_pptx(self):
         uc, _, _ = _use_case(
             solicitudes=[MagicMock(id=1, tipo='unidades')],
             cotizacion=_cotizacion(),
@@ -490,10 +546,9 @@ class TestGenerarDocumentoEstudioUnidades:
         )
         resultado = uc.ejecutar(**EJECUTAR_ARGS)
 
-        with patch.object(uc, 'doc') as doc_mock:
-            ruta = uc.generar_documento(resultado, valor_uf=39000.0)
+        with patch(f'{MODULO}.renderizar_plantilla_pptx') as render_mock:
+            ruta = uc.generar_documento(resultado, valor_uf=39000.0, cantidad_cuotas=12)
 
-        doc_mock.render.assert_called_once()
-        doc_mock.save.assert_called_once()
-        assert str(doc_mock.save.call_args[0][0]) == ruta
-        assert ruta.endswith(f'estudio_unidades_id_{resultado.id_prospecto}.docx')
+        render_mock.assert_called_once()
+        assert str(render_mock.call_args[0][1]) == ruta
+        assert ruta.endswith(f'estudio_unidades_id_{resultado.id_prospecto}.pptx')

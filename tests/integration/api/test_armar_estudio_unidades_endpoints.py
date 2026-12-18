@@ -105,8 +105,8 @@ class TestArmarEstudioUnidadesEndpoint:
     def test_generar_estudio_exitoso_retorna_201(
         self, client_con_permiso, use_case_mock, headers_auth_validos, tmp_path
     ):
-        archivo = tmp_path / 'estudio_unidades_id_5.docx'
-        archivo.write_bytes(b'docx de prueba')
+        archivo = tmp_path / 'estudio_unidades_id_5.pptx'
+        archivo.write_bytes(b'pptx de prueba')
         use_case_mock.ejecutar.return_value = MagicMock()
         use_case_mock.generar_documento.return_value = str(archivo)
 
@@ -115,13 +115,13 @@ class TestArmarEstudioUnidadesEndpoint:
         assert response.status_code == 201
         body = response.json()
         assert 'archivo_base64' in body
-        assert body['nombre_archivo'] == 'estudio_unidades_10.docx'
+        assert body['nombre_archivo'] == 'estudio_unidades_10.pptx'
 
     def test_pasa_los_datos_del_request_al_caso_de_uso(
         self, client_con_permiso, use_case_mock, headers_auth_validos, tmp_path
     ):
-        archivo = tmp_path / 'estudio_unidades_id_5.docx'
-        archivo.write_bytes(b'docx de prueba')
+        archivo = tmp_path / 'estudio_unidades_id_5.pptx'
+        archivo.write_bytes(b'pptx de prueba')
         use_case_mock.ejecutar.return_value = MagicMock()
         use_case_mock.generar_documento.return_value = str(archivo)
 
