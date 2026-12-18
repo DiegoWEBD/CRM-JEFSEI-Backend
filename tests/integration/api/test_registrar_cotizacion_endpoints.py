@@ -24,15 +24,15 @@ def _usuario_con_permisos(*codigos: str) -> Usuario:
 
 
 FORM_COTIZACION = {
-    'tipo': 'prima',
     'monto_total_asegurado': '1000',
-    'asistencia_afecta': '0',
-    'asistencia_excenta': '0',
     'id_company': '1',
     'fecha_emision': '2026-01-01T00:00:00',
     'fecha_vencimiento': '2027-01-01T00:00:00',
-    'prima_afecta': '100',
-    'prima_excenta': '50',
+    'opciones': (
+        '[{"tipo_cobertura": "general", "modo": "prima", '
+        '"prima_afecta": 100, "prima_excenta": 50, '
+        '"asistencia_afecta": 0, "asistencia_excenta": 0}]'
+    ),
 }
 
 URL = '/solicitudes-cotizacion/3/cotizaciones'

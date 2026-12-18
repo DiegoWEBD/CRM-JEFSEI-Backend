@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.dominio.cotizacion.cotizacion import Cotizacion
+from app.dominio.cotizacion.opcion_cobertura import INCENDIO_SISMO, OpcionCobertura
 from app.dominio.estudio_comercial.desglose_unidades.calculadora_desglose_unidades import CalculadoraDesgloseUnidades
 from app.dominio.factor_cuotas_company.factor_cuotas_company import FactorCuotasCompany
 from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.calculadora_desglose_reconstruccion import CalculadoraDesgloseReconstruccion
@@ -15,13 +16,18 @@ VALOR_UF = 38000.0
 FACTORES_CUOTAS = [FactorCuotasCompany(numero_cuotas=CANTIDAD_CUOTAS, factor=2.0)]
 
 
-def _calcular_desglose_unidades(cotizacion, desglose_reconstruccion):
+def _opcion_de(cotizacion: Cotizacion) -> OpcionCobertura:
+    return cotizacion.opciones[0]
+
+
+def _calcular_desglose_unidades(cotizacion, opcion, desglose_reconstruccion):
     return CalculadoraDesgloseUnidades.calcular_desglose_unidades(
         cotizacion,
+        opcion,
         desglose_reconstruccion,
-        CANTIDAD_CUOTAS,
-        FACTORES_CUOTAS,
-        VALOR_UF,
+        cantidad_cuotas=CANTIDAD_CUOTAS,
+        factores_cuotas=FACTORES_CUOTAS,
+        valor_uf=VALOR_UF,
     )
 
 
@@ -33,22 +39,28 @@ def _cotizacion(
     asistencia_afecta=0.0,
     asistencia_excenta=0.0,
 ) -> Cotizacion:
-    return Cotizacion(
-        id=7,
-        monto_total_asegurado=monto_total_asegurado,
+    opcion = OpcionCobertura(
+        id=None,
+        tipo_cobertura=INCENDIO_SISMO,
         tasa_afecta=tasa_afecta,
         tasa_excenta=tasa_excenta,
         tasa_politica=tasa_politica,
         asistencia_afecta=asistencia_afecta,
         asistencia_excenta=asistencia_excenta,
-        company=MagicMock(),
-        fecha_emision=datetime(2026, 1, 1),
-        fecha_vencimiento=datetime(2026, 12, 31),
         prima_afecta=0.0,
         prima_excenta=0.0,
         prima_neta=0.0,
         prima_iva=0.0,
         prima_bruta=0.0,
+    )
+
+    return Cotizacion(
+        id=7,
+        monto_total_asegurado=monto_total_asegurado,
+        company=MagicMock(),
+        fecha_emision=datetime(2026, 1, 1),
+        fecha_vencimiento=datetime(2026, 12, 31),
+        opciones=[opcion],
     )
 
 
@@ -65,7 +77,7 @@ class TestCalcularTotales:
 
     def test_totales_del_ejemplo_con_tasas(self):
         # 41500 UF, tasa afecta 0,6 y tasa excenta 1,92 (sin redondear)
-        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion())
+        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion(), _opcion_de(_cotizacion()))
 
         assert totales.monto_asegurado == 41500.0
         assert totales.prima_afecta == pytest.approx(24.9)
@@ -76,7 +88,7 @@ class TestCalcularTotales:
 
     def test_totales_con_monto_base_distinto(self):
         # Las tasas de la cotización aplicadas a otro monto (p. ej. el sugerido)
-        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion(), monto_base=20000.0)
+        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion(), _opcion_de(_cotizacion()), monto_base=20000.0)
 
         assert totales.monto_asegurado == 20000.0
         assert totales.prima_afecta == pytest.approx(12.0)
@@ -86,14 +98,15 @@ class TestCalcularTotales:
         assert totales.prima_bruta == pytest.approx(52.68)
 
     def test_totales_incluyen_tasa_politica_y_asistencias(self):
-        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion(
+        cotizacion = _cotizacion(
             monto_total_asegurado=1000.0,
             tasa_afecta=0.5,
             tasa_excenta=0.0,
             tasa_politica=0.1,
             asistencia_afecta=5.0,
             asistencia_excenta=3.0,
-        ))
+        )
+        totales = CalculadoraDesgloseUnidades.calcular_totales(cotizacion, _opcion_de(cotizacion))
 
         assert totales.prima_afecta == pytest.approx(5.6)
         assert totales.prima_excenta == pytest.approx(3.0)
@@ -106,7 +119,7 @@ class TestCalcularTotales:
 class TestCalcularDesglose:
 
     def test_desglose_del_ejemplo_por_unidad(self):
-        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion())
+        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion(), _opcion_de(_cotizacion()))
 
         desglose = CalculadoraDesgloseUnidades.calcular_desglose(totales, [_unidad()])
 
@@ -123,7 +136,7 @@ class TestCalcularDesglose:
         assert unidad.prima_bruta == pytest.approx(3.329232767031)
 
     def test_desglose_de_todas_las_unidades(self):
-        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion())
+        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion(), _opcion_de(_cotizacion()))
 
         desglose = CalculadoraDesgloseUnidades.calcular_desglose(totales, [
             _unidad('Depto 1', 0.030456521, fila=2),
@@ -133,7 +146,7 @@ class TestCalcularDesglose:
         assert [u.identificador_unidad for u in desglose] == ['Depto 1', 'Depto 2']
 
     def test_unidad_con_prorrateo_cero(self):
-        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion())
+        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion(), _opcion_de(_cotizacion()))
 
         desglose = CalculadoraDesgloseUnidades.calcular_desglose(totales, [_unidad(prorrateo=0.0)])
 
@@ -145,7 +158,7 @@ class TestCalcularDesglose:
     def test_prorrateo_total_reconstruye_los_totales(self):
         # Las unidades con prorrateos que cubren el todo suman
         # exactamente los totales de la cotización (sin redondeo por unidad)
-        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion())
+        totales = CalculadoraDesgloseUnidades.calcular_totales(_cotizacion(), _opcion_de(_cotizacion()))
 
         desglose = CalculadoraDesgloseUnidades.calcular_desglose(totales, [
             _unidad('Depto 1', 0.5),
@@ -191,7 +204,7 @@ class TestCalcularDesgloseUnidades:
         cotizacion = _cotizacion()
 
         desglose = _calcular_desglose_unidades(
-            cotizacion, _desglose_reconstruccion_200_400()
+            cotizacion, _opcion_de(cotizacion), _desglose_reconstruccion_200_400()
         )
 
         assert [u.identificador_unidad for u in desglose] == ['Depto 1', 'Depto 2']
@@ -223,7 +236,7 @@ class TestCalcularDesgloseUnidades:
         ]
 
         desglose = _calcular_desglose_unidades(
-            _cotizacion(), desglose_reconstruccion
+            _cotizacion(), _opcion_de(_cotizacion()), desglose_reconstruccion
         )
 
         assert desglose[0].prorrateo == 0.5
@@ -245,7 +258,7 @@ class TestCalcularDesgloseUnidades:
         )
 
         desglose = _calcular_desglose_unidades(
-            cotizacion, _desglose_reconstruccion_200_400()
+            cotizacion, _opcion_de(cotizacion), _desglose_reconstruccion_200_400()
         )
 
         assert desglose[0].prima_afecta == pytest.approx(1.7866666666666664)
@@ -267,7 +280,7 @@ class TestCalcularDesgloseUnidades:
         ]
 
         desglose = _calcular_desglose_unidades(
-            cotizacion, desglose_reconstruccion
+            cotizacion, _opcion_de(cotizacion), desglose_reconstruccion
         )
 
         unidad = desglose[0]
@@ -282,7 +295,7 @@ class TestCalcularDesgloseUnidades:
         cotizacion = _cotizacion()
 
         desglose = _calcular_desglose_unidades(
-            cotizacion, _desglose_reconstruccion_200_400()
+            cotizacion, _opcion_de(cotizacion), _desglose_reconstruccion_200_400()
         )
 
         # sin redondear por unidad, las sumas reproducen exactamente los totales del cálculo único sobre 600 UF
@@ -294,7 +307,7 @@ class TestCalcularDesgloseUnidades:
 
     def test_cada_unidad_lleva_su_desglose_de_reconstruccion(self):
         desglose = _calcular_desglose_unidades(
-            _cotizacion(), _desglose_reconstruccion_200_400()
+            _cotizacion(), _opcion_de(_cotizacion()), _desglose_reconstruccion_200_400()
         )
 
         assert desglose[0].monto_reconstruccion == pytest.approx(144.97303996)
@@ -304,7 +317,7 @@ class TestCalcularDesgloseUnidades:
 
     def test_calcula_el_valor_de_cuota_de_cada_unidad(self):
         desglose = _calcular_desglose_unidades(
-            _cotizacion(), _desglose_reconstruccion_200_400()
+            _cotizacion(), _opcion_de(_cotizacion()), _desglose_reconstruccion_200_400()
         )
 
         # prima bruta 0,5268 y 1,0536 con el factor 2,0 de la compañía (sin redondear)
@@ -316,6 +329,7 @@ class TestCalcularDesgloseUnidades:
     def test_valor_de_cuota_con_factor_generico(self):
         desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
             _cotizacion(),
+            _opcion_de(_cotizacion()),
             _desglose_reconstruccion_200_400(),
             CANTIDAD_CUOTAS,
             [],
@@ -325,3 +339,80 @@ class TestCalcularDesgloseUnidades:
         # prima bruta 0,5268 -> (0,005 x 0,5268) / (1 - 1,005^-11) = 0,04933958... (sin redondear)
         assert desglose[0].valor_cuota_uf == pytest.approx(0.04933958)
         assert desglose[0].valor_cuota_pesos == pytest.approx(1874.90398887)
+
+
+@pytest.mark.unit
+class TestPrimaNetaMinimaIndividual:
+
+    def test_aplicar_prima_neta_minima_sin_minimo_deja_todo_igual(self):
+        afecta, excenta, neta, iva, bruta = CalculadoraDesgloseUnidades.aplicar_prima_neta_minima(
+            0.12, 0.384, None
+        )
+
+        assert afecta == pytest.approx(0.12)
+        assert excenta == pytest.approx(0.384)
+        assert neta == pytest.approx(0.504)
+        assert iva == pytest.approx(0.0228)
+        assert bruta == pytest.approx(0.5268)
+
+    def test_aplicar_prima_neta_minima_no_baja_la_prima_si_es_mayor(self):
+        # La prima neta (0,504) ya supera el minimo, no se ajusta nada.
+        afecta, excenta, neta, iva, bruta = CalculadoraDesgloseUnidades.aplicar_prima_neta_minima(
+            0.12, 0.384, 0.1
+        )
+
+        assert afecta == pytest.approx(0.12)
+        assert neta == pytest.approx(0.504)
+        assert bruta == pytest.approx(0.5268)
+
+    def test_aplicar_prima_neta_minima_iguala_la_prima_neta(self):
+        # neta 0,504 -> minimo 2,5. El excedente (1,996) se suma a la afecta.
+        afecta, excenta, neta, iva, bruta = CalculadoraDesgloseUnidades.aplicar_prima_neta_minima(
+            0.12, 0.384, 2.5
+        )
+
+        assert neta == pytest.approx(2.5)
+        assert excenta == pytest.approx(0.384)
+        assert afecta == pytest.approx(2.116)  # 0,12 + 1,996
+        assert iva == pytest.approx(2.116 * 0.19)
+        assert bruta == pytest.approx(2.5 + 2.116 * 0.19)
+
+    def test_el_minimo_se_aplica_por_unidad_en_el_desglose(self):
+        cotizacion = _cotizacion()
+        desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
+            cotizacion,
+            _opcion_de(cotizacion),
+            _desglose_reconstruccion_200_400(),
+            CANTIDAD_CUOTAS,
+            FACTORES_CUOTAS,
+            VALOR_UF,
+            prima_neta_minima=2.5,
+        )
+
+        # Sin minimo las netas serian 0,504 y 1,008; ambas igualan 2,5.
+        assert desglose[0].prima_neta == pytest.approx(2.5)
+        assert desglose[1].prima_neta == pytest.approx(2.5)
+
+        # El excedente se suma a la afecta y el IVA se calcula sobre ella.
+        assert desglose[0].prima_afecta == pytest.approx(2.116)
+        assert desglose[0].prima_iva == pytest.approx(2.116 * 0.19)
+        assert desglose[0].prima_bruta == pytest.approx(2.5 + 2.116 * 0.19)
+
+        assert desglose[1].prima_afecta == pytest.approx(1.732)  # 0,24 + 1,492
+        assert desglose[1].prima_iva == pytest.approx(1.732 * 0.19)
+        assert desglose[1].prima_bruta == pytest.approx(2.5 + 1.732 * 0.19)
+
+    def test_el_minimo_no_se_aplica_en_seguro_colectivo(self):
+        cotizacion = _cotizacion()
+        desglose = CalculadoraDesgloseUnidades.calcular_desglose_unidades(
+            cotizacion,
+            _opcion_de(cotizacion),
+            _desglose_reconstruccion_200_400(),
+            CANTIDAD_CUOTAS,
+            FACTORES_CUOTAS,
+            VALOR_UF,
+            prima_neta_minima=None,
+        )
+
+        assert desglose[0].prima_neta == pytest.approx(0.504)
+        assert desglose[1].prima_neta == pytest.approx(1.008)

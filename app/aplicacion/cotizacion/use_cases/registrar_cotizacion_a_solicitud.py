@@ -4,6 +4,8 @@ from uuid import uuid4
 from app.aplicacion.archivo.servicios.servicio_archivos import ServicioArchivos
 from app.aplicacion.authorization.authorization_service import AuthorizationService
 from app.aplicacion.cotizacion.cotizacion_factory import CotizacionFactory
+from app.aplicacion.cotizacion.dto.datos_opcion_cotizacion import DatosOpcionCotizacion
+from app.aplicacion.cotizacion.reglas_tipos_cobertura import validar_tipos_opciones
 from app.aplicacion.notificacion.servicios.servicio_alertas_proceso import ServicioAlertasProceso
 from app.core.archivos import DIRECTORIO_COTIZACIONES
 from app.core.hub_notificaciones import EVENTO_NOTIFICACIONES_ACTUALIZADAS, hub
@@ -46,17 +48,10 @@ class RegistrarCotizacionASolicitudUseCase:
         rut_usuario: str,
         id_solicitud: int, 
         monto_total_asegurado: float,
-        asistencia_afecta: float,
-        asistencia_excenta: float,
         id_company: int,
         fecha_emision: str,
         fecha_vencimiento: str,
-        tipo: str,
-        tasa_afecta: float | None = None,
-        tasa_excenta: float | None = None,
-        tasa_politica: float | None = None,
-        prima_afecta: float | None = None,
-        prima_excenta: float | None = None,
+        opciones: list[DatosOpcionCotizacion],
         contenido_archivo: bytes | None = None
     ):
         if not self.repositorio_solicitudes_cotizacion.existe_solicitud(id_solicitud):
@@ -82,6 +77,11 @@ class RegistrarCotizacionASolicitudUseCase:
                 'No se puede cargar una cotización de una oportunidad cerrada'
             )
 
+        # Validar que las opciones de cobertura correspondan al tipo de solicitud
+
+        solicitud = self.repositorio_solicitudes_cotizacion.buscar(id_solicitud)
+        validar_tipos_opciones(solicitud.tipo, [opcion.tipo_cobertura for opcion in opciones])
+
         # Escritura del archivo asociado, si corresponde
 
         nombre_archivo = None
@@ -92,17 +92,10 @@ class RegistrarCotizacionASolicitudUseCase:
 
         cotizacion = CotizacionFactory.crear(
             monto_total_asegurado=monto_total_asegurado,
-            asistencia_afecta=asistencia_afecta,
-            asistencia_excenta=asistencia_excenta,
             id_company=id_company,
             fecha_emision=datetime.fromisoformat(fecha_emision),
             fecha_vencimiento=datetime.fromisoformat(fecha_vencimiento),
-            tipo=tipo,
-            tasa_afecta=tasa_afecta,
-            tasa_excenta=tasa_excenta,
-            tasa_politica=tasa_politica,
-            prima_afecta=prima_afecta,
-            prima_excenta=prima_excenta,
+            datos_opciones=opciones,
             nombre_archivo=nombre_archivo,
         )
         

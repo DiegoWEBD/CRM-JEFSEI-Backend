@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.dominio.cotizacion.cotizacion import Cotizacion
+from app.dominio.cotizacion.opcion_cobertura import GENERAL, OpcionCobertura
 from app.infraestructura.cotizacion.adaptadores.cotizacion_json_adapter import (
     CotizacionJsonAdapter,
 )
@@ -16,22 +17,29 @@ def _cotizacion(nombre_archivo: str | None = 'cotizacion_1.pdf') -> Cotizacion:
     company = MagicMock()
     company.id = 1
     company.nombre = 'Compania de Seguros'
-    return Cotizacion(
-        id=7,
-        monto_total_asegurado=1000.0,
+
+    opcion = OpcionCobertura(
+        id=None,
+        tipo_cobertura=GENERAL,
         tasa_afecta=1.0,
         tasa_excenta=2.0,
         tasa_politica=3.0,
         asistencia_afecta=10.0,
         asistencia_excenta=20.0,
-        company=company,
-        fecha_emision=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        fecha_vencimiento=datetime(2026, 12, 31, tzinfo=timezone.utc),
         prima_afecta=100.0,
         prima_excenta=200.0,
         prima_neta=300.0,
         prima_iva=40.0,
         prima_bruta=340.0,
+    )
+
+    return Cotizacion(
+        id=7,
+        monto_total_asegurado=1000.0,
+        company=company,
+        fecha_emision=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        fecha_vencimiento=datetime(2026, 12, 31, tzinfo=timezone.utc),
+        opciones=[opcion],
         nombre_archivo=nombre_archivo,
     )
 
@@ -83,7 +91,9 @@ class TestCotizacionJsonAdapter:
         assert json.id_company == 1
         assert json.company == 'Compania de Seguros'
         assert json.monto_total_asegurado == 1000.0
-        assert json.prima_bruta == 340.0
+        assert len(json.opciones) == 1
+        assert json.opciones[0].tipo_cobertura == GENERAL
+        assert json.opciones[0].prima_bruta == 340.0
         assert json.fecha_emision == datetime(2026, 1, 1, tzinfo=timezone.utc).isoformat()
         assert json.estado is not None
 

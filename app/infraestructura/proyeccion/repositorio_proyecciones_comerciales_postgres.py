@@ -44,12 +44,14 @@ class RepositorioProyeccionesComercialesPostgres(RepositorioProyeccionesComercia
         ),
         cotizaciones_vigentes as (
             select SC.id_proceso_comercial as id_proceso,
-            C.prima_neta::double precision as prima_neta
+            O.prima_neta::double precision as prima_neta
             from Cotizacion C
             inner join SolicitudCotizacion SC
             on C.id_solicitud = SC.id
             inner join CompanySeguros CS
             on C.id_company = CS.id
+            inner join CotizacionOpcion O
+            on O.id_cotizacion = C.id
             where C.fecha_vencimiento >= now()
             and SC.id_proceso_comercial in (select id from procesos)
         ),

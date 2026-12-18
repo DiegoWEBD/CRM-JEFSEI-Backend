@@ -1,5 +1,6 @@
 from app.aplicacion.authorization.authorization_service_factory import AuthorizationServiceFactory
 from app.aplicacion.evaluacion_proyectos.use_cases.armar_estudio_comercial_condominio import ArmarEstudioComercialCondominioUseCase
+from app.aplicacion.evaluacion_proyectos.use_cases.armar_estudio_unidades import ArmarEstudioUnidadesUseCase
 from app.aplicacion.evaluacion_proyectos.use_cases.generar_desglose_unidades import GenerarDesgloseUnidadesUseCase
 from app.aplicacion.proceso_comercial.use_cases.calcular_desglose_reconstruccion_unidades import CalcularDesgloseReconstruccionUnidadesUseCase
 from app.infraestructura.company_seguros.repositorio_company_seguros_postgres import RepositorioCompanySegurosPostgres
@@ -25,6 +26,21 @@ def get_armar_estudio_comercial_use_case():
         authorization_service=authorization_service,
         repositorio_procesos_comerciales=RepositorioProcesosComercialesPostgres(),
         repositorio_solicitudes_cotizacion=RepositorioSolicitudesCotizacionPostgres()
+    )
+
+
+def get_armar_estudio_unidades_use_case():
+    return ArmarEstudioUnidadesUseCase(
+        authorization_service=AuthorizationServiceFactory.crear_authorization_service(),
+        repositorio_prospectos=RepositorioProspectosPostgres(),
+        repositorio_company_seguros=RepositorioCompanySegurosPostgres(),
+        repositorio_cotizaciones=RepositorioCotizacionesPostgres(),
+        repositorio_procesos_comerciales=RepositorioProcesosComercialesPostgres(),
+        repositorio_solicitudes_cotizacion=RepositorioSolicitudesCotizacionPostgres(),
+        repositorio_unidades=RepositorioUnidadesAlicuotasPostgres(),
+        calcular_desglose_reconstruccion=CalcularDesgloseReconstruccionUnidadesUseCase(
+            repositorio_prospectos=RepositorioProspectosPostgres(),
+        ),
     )
 
 

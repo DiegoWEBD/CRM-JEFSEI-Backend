@@ -260,3 +260,52 @@ class RepositorioCompanySegurosPostgres(RepositorioCompanySeguros):
                     })
 
                 conn.commit()
+
+    def obtener_prima_neta_minima_unidades(self, id_company: int) -> float | None:
+        with obtener_conexion() as conn:
+            with conn.cursor() as cur:
+
+                query = '''
+                    select prima_neta_minima
+                    from PrimaNetaMinimaUnidades
+                    where id_company = %(id)s
+                '''
+                params = {
+                    'id': id_company
+                }
+
+                cur.execute(query, params)
+                row = cur.fetchone()
+
+                if row is None:
+                    return None
+
+                return float(row['prima_neta_minima'])
+
+    def actualizar_prima_neta_minima_unidades(
+        self, id_company: int, prima_neta_minima: float | None
+    ) -> None:
+        with obtener_conexion() as conn:
+            with conn.cursor() as cur:
+
+                if prima_neta_minima is None:
+                    delete_query = '''
+                        delete from PrimaNetaMinimaUnidades
+                        where id_company = %(id_company)s
+                    '''
+                    cur.execute(delete_query, {'id_company': id_company})
+                    conn.commit()
+                    return
+
+                upsert_query = '''
+                    insert into PrimaNetaMinimaUnidades (id_company, prima_neta_minima)
+                    values (%(id_company)s, %(prima_neta_minima)s)
+                    on conflict (id_company) do update
+                    set prima_neta_minima = excluded.prima_neta_minima
+                '''
+                cur.execute(upsert_query, {
+                    'id_company': id_company,
+                    'prima_neta_minima': prima_neta_minima,
+                })
+
+                conn.commit()

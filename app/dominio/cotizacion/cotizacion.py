@@ -1,40 +1,48 @@
-from app.dominio.company_seguros.company_seguros import CompanySeguros
 from datetime import datetime
+
+from app.dominio.company_seguros.company_seguros import CompanySeguros
+from app.dominio.cotizacion.opcion_cobertura import OpcionCobertura
+from app.dominio.exceptions.dato_invalido_exception import DatoInvalidoException
 
 
 class Cotizacion:
+    """Una cotización de una compañía sobre un monto asegurado.
+
+    La cotización no tiene primas propias: cada opción de cobertura
+    (`incendio`, `incendio_sismo` o `general`) trae su propio set de
+    tasas, asistencias y primas. Una cotización de `unidades` o
+    `espacios_comunes` puede traer `incendio` y `incendio_sismo` a la vez;
+    cualquier otra solicitud trae una única opción `general`.
+    """
+
     def __init__(
-        self, 
+        self,
         id: int | None,
-        monto_total_asegurado: float, 
-        tasa_afecta: float, 
-        tasa_excenta: float, 
-        tasa_politica: float, 
-        asistencia_afecta: float,
-        asistencia_excenta: float,
-        company: CompanySeguros, 
-        fecha_emision: datetime, 
+        monto_total_asegurado: float,
+        company: CompanySeguros,
+        fecha_emision: datetime,
         fecha_vencimiento: datetime,
-        prima_afecta: float,
-        prima_excenta: float,
-        prima_neta: float,
-        prima_iva: float,
-        prima_bruta: float,
+        opciones: list[OpcionCobertura],
         nombre_archivo: str | None = None,
     ):
+        if not opciones:
+            raise DatoInvalidoException('La cotización debe tener al menos una opción de cobertura')
+
+        tipos = [opcion.tipo_cobertura for opcion in opciones]
+        if len(set(tipos)) != len(tipos):
+            raise DatoInvalidoException('La cotización no puede repetir un tipo de cobertura')
+
         self.id = id
-        self.asistencia_afecta = asistencia_afecta
-        self.asistencia_excenta = asistencia_excenta
-        self.tasa_afecta = tasa_afecta
-        self.tasa_excenta = tasa_excenta
-        self.tasa_politica = tasa_politica
+        self.monto_total_asegurado = monto_total_asegurado
         self.company = company
         self.fecha_emision = fecha_emision
         self.fecha_vencimiento = fecha_vencimiento
-        self.monto_total_asegurado = monto_total_asegurado
         self.nombre_archivo = nombre_archivo
-        self.prima_afecta = prima_afecta
-        self.prima_excenta = prima_excenta
-        self.prima_neta = prima_neta
-        self.prima_iva = prima_iva
-        self.prima_bruta = prima_bruta
+        self.opciones = opciones
+
+    def opcion_por_tipo(self, tipo_cobertura: str) -> OpcionCobertura | None:
+        """Devuelve la opción de cobertura pedida, o None si no viene en la cotización."""
+        for opcion in self.opciones:
+            if opcion.tipo_cobertura == tipo_cobertura:
+                return opcion
+        return None

@@ -3,10 +3,14 @@ from datetime import datetime, timezone
 import os
 
 from app.dominio.cotizacion.cotizacion import Cotizacion
+from app.dominio.cotizacion.opcion_cobertura import OpcionCobertura
 from app.dominio.cotizacion.servicio_estado_cotizacion import (
     calcular_estado_cotizacion,
 )
-from app.presentacion.api.cotizacion.dto.cotizacion_json import CotizacionJson
+from app.presentacion.api.cotizacion.dto.cotizacion_json import (
+    CotizacionJson,
+    OpcionCoberturaJson,
+)
 from app.presentacion.api.cotizacion.dto.estado_cotizacion import EstadoCotizacion
 
 
@@ -49,20 +53,29 @@ class CotizacionJsonAdapter:
             id=self.cotizacion.id,
             id_company=self.cotizacion.company.id,
             monto_total_asegurado=self.cotizacion.monto_total_asegurado,
-            tasa_afecta=self.cotizacion.tasa_afecta,
-            tasa_excenta=self.cotizacion.tasa_excenta,
-            tasa_politica=self.cotizacion.tasa_politica,
-            asistencia_afecta=self.cotizacion.asistencia_afecta,
-            asistencia_excenta=self.cotizacion.asistencia_excenta,
-            prima_afecta=self.cotizacion.prima_afecta,
-            prima_excenta=self.cotizacion.prima_excenta,
-            prima_neta=self.cotizacion.prima_neta,
-            prima_iva=self.cotizacion.prima_iva,
-            prima_bruta=self.cotizacion.prima_bruta,
             company=self.cotizacion.company.nombre,
             fecha_emision=self.cotizacion.fecha_emision.isoformat(),
             fecha_vencimiento=self.cotizacion.fecha_vencimiento.isoformat(),
             estado=estado,
             nombre_archivo=self.cotizacion.nombre_archivo,
-            archivo_base64=archivo_base64
+            archivo_base64=archivo_base64,
+            opciones=[
+                self._opcion_a_json(opcion) for opcion in self.cotizacion.opciones
+            ],
+        )
+
+    @staticmethod
+    def _opcion_a_json(opcion: OpcionCobertura) -> OpcionCoberturaJson:
+        return OpcionCoberturaJson(
+            tipo_cobertura=opcion.tipo_cobertura,
+            tasa_afecta=opcion.tasa_afecta,
+            tasa_excenta=opcion.tasa_excenta,
+            tasa_politica=opcion.tasa_politica,
+            asistencia_afecta=opcion.asistencia_afecta,
+            asistencia_excenta=opcion.asistencia_excenta,
+            prima_afecta=opcion.prima_afecta,
+            prima_excenta=opcion.prima_excenta,
+            prima_neta=opcion.prima_neta,
+            prima_iva=opcion.prima_iva,
+            prima_bruta=opcion.prima_bruta,
         )

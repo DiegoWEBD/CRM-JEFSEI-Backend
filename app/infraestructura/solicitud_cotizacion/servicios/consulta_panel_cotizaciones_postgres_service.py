@@ -73,8 +73,18 @@ class ConsultaPanelCotizacionesPostgresService(ConsultaPanelCotizacionesService)
                     json_build_object(
                         'id', C.id,
                         'company', CS.nombre,
-                        'prima_neta', C.prima_neta,
-                        'prima_bruta', C.prima_bruta,
+                        'opciones', (
+                            select json_agg(
+                                json_build_object(
+                                    'tipo_cobertura', O.tipo_cobertura,
+                                    'prima_neta', O.prima_neta,
+                                    'prima_bruta', O.prima_bruta
+                                )
+                                order by O.tipo_cobertura
+                            )
+                            from CotizacionOpcion O
+                            where O.id_cotizacion = C.id
+                        ),
                         'fecha_vencimiento', C.fecha_vencimiento,
                         'estado', {estado_cotizacion}
                     )

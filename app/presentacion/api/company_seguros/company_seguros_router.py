@@ -4,23 +4,28 @@ from fastapi import APIRouter, Depends, status
 
 from app.aplicacion.company_seguros.use_cases.actualizar_factores_cuotas import ActualizarFactoresCuotasUseCase
 from app.aplicacion.company_seguros.use_cases.actualizar_nombre_company import ActualizarNombreCompanyUseCase
+from app.aplicacion.company_seguros.use_cases.actualizar_prima_neta_minima_unidades import ActualizarPrimaNetaMinimaUnidadesUseCase
 from app.aplicacion.company_seguros.use_cases.crear_company import CrearCompanyUseCase
 from app.aplicacion.company_seguros.use_cases.eliminar_company import EliminarCompanyUseCase
 from app.aplicacion.company_seguros.use_cases.obtener_companies_paginadas import ObtenerCompaniesSegurosPaginadasUseCase
+from app.aplicacion.company_seguros.use_cases.obtener_prima_neta_minima_unidades import ObtenerPrimaNetaMinimaUnidadesUseCase
 from app.infraestructura.company_seguros.adaptadores.company_seguros_json_adapter import CompanySegurosJsonAdapter
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
 from app.presentacion.api.company_seguros.deps import (
     get_actualizar_factores_cuotas_use_case,
     get_actualizar_nombre_company_use_case,
+    get_actualizar_prima_neta_minima_unidades_use_case,
     get_crear_company_use_case,
     get_eliminar_company_use_case,
     get_obtener_companies_seguros_paginadas_use_case,
+    get_obtener_prima_neta_minima_unidades_use_case,
 )
 from app.presentacion.api.company_seguros.dto.actualizar_factores_cuotas_request import ActualizarFactoresCuotasRequest
 from app.presentacion.api.company_seguros.dto.company_request import (
     ActualizarCompanyRequest,
     CrearCompanyRequest,
 )
+from app.presentacion.api.company_seguros.dto.prima_neta_minima_unidades_request import PrimaNetaMinimaUnidadesRequest
 from app.presentacion.api.dto.deps import get_paginacion_params
 from app.presentacion.api.dto.paginacion_params import PaginacionParams
 
@@ -106,4 +111,34 @@ def actualizar_factores_cuotas(
 
     return {
         'message': 'Factores de cuotas actualizados correctamente'
+    }
+
+
+@router.get('/{id}/prima-minima-unidades', status_code=status.HTTP_200_OK)
+def obtener_prima_neta_minima_unidades(
+    id: int,
+    _ = Depends(permisos_requeridos('VER_COMPANIES')),
+    use_case: ObtenerPrimaNetaMinimaUnidadesUseCase = Depends(get_obtener_prima_neta_minima_unidades_use_case)
+):
+    prima_neta_minima = use_case.ejecutar(id_company=id)
+
+    return {
+        'prima_neta_minima': prima_neta_minima,
+    }
+
+
+@router.put('/{id}/prima-minima-unidades', status_code=status.HTTP_200_OK)
+def actualizar_prima_neta_minima_unidades(
+    id: int,
+    request: PrimaNetaMinimaUnidadesRequest,
+    _ = Depends(permisos_requeridos('ADMINISTRAR_COMPANIES')),
+    use_case: ActualizarPrimaNetaMinimaUnidadesUseCase = Depends(get_actualizar_prima_neta_minima_unidades_use_case)
+):
+    use_case.ejecutar(
+        id_company=id,
+        prima_neta_minima=request.prima_neta_minima,
+    )
+
+    return {
+        'message': 'Prima neta minima actualizada correctamente'
     }
