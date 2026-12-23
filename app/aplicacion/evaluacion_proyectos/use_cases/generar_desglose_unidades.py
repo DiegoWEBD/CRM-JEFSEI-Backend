@@ -310,79 +310,21 @@ class GenerarDesgloseUnidadesUseCase:
         total_monto: float,
         total_sugerido: float,
     ) -> list[DesgloseReconstruccionUnidad]:
-        """Unidades con el monto del escenario repartido por el prorrateo sugerido.
+        """Unidades con el monto del escenario repartido por el prorrateo sugerido."""
 
-        El `prorrateo_pago` de cada unidad es su porción del monto sugerido sobre
-        el sugerido total; el monto asegurado del escenario se reparte con ese
-        mismo prorrateo. Las unidades descartadas quedan en 0.
-        """
-
-        items: list[DesgloseReconstruccionUnidad] = []
-
-        for item in desglose_reconstruccion:
-            sugerido = item.monto_asegurado_sugerido or 0.0
-
-            if item.descartada or total_sugerido <= 0:
-                prorrateo_pago = 0.0
-                monto_asegurado = 0.0
-            else:
-                prorrateo_pago = sugerido / total_sugerido
-                monto_asegurado = total_monto * prorrateo_pago
-
-            items.append(
-                DesgloseReconstruccionUnidad(
-                    id_unidad=item.id_unidad,
-                    identificador_unidad=item.identificador_unidad,
-                    prorrateo=item.prorrateo,
-                    fila_origen=item.fila_origen,
-                    monto_reconstruccion=item.monto_reconstruccion,
-                    monto_asegurado_sugerido=item.monto_asegurado_sugerido,
-                    prorrateo_pago=prorrateo_pago,
-                    descartada=item.descartada,
-                    monto_asegurado=monto_asegurado,
-                    monto_asegurado_personalizado=None,
-                )
-            )
-
-        return items
+        return CalculadoraDesgloseReconstruccion.unidades_escenario_por_prorrateo_sugerido(
+            desglose_reconstruccion, total_monto, total_sugerido
+        )
 
     def __unidades_escenario_personalizado(
         self,
         desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
     ) -> list[DesgloseReconstruccionUnidad]:
-        """Unidades con el monto efectivo por unidad (personalizado o sugerido).
+        """Unidades con el monto efectivo por unidad (personalizado o sugerido)."""
 
-        Usa el monto asegurado efectivo de cada unidad: el personalizado si existe,
-        y en caso contrario el sugerido. El `prorrateo_pago` es el ya calculado por
-        la reconstrucción sobre ese monto efectivo. Las unidades descartadas quedan en 0.
-        """
-
-        items: list[DesgloseReconstruccionUnidad] = []
-
-        for item in desglose_reconstruccion:
-            if item.descartada:
-                prorrateo_pago = 0.0
-                monto_asegurado = 0.0
-            else:
-                prorrateo_pago = item.prorrateo_pago
-                monto_asegurado = item.monto_asegurado
-
-            items.append(
-                DesgloseReconstruccionUnidad(
-                    id_unidad=item.id_unidad,
-                    identificador_unidad=item.identificador_unidad,
-                    prorrateo=item.prorrateo,
-                    fila_origen=item.fila_origen,
-                    monto_reconstruccion=item.monto_reconstruccion,
-                    monto_asegurado_sugerido=item.monto_asegurado_sugerido,
-                    prorrateo_pago=prorrateo_pago,
-                    descartada=item.descartada,
-                    monto_asegurado=monto_asegurado,
-                    monto_asegurado_personalizado=item.monto_asegurado_personalizado,
-                )
-            )
-
-        return items
+        return CalculadoraDesgloseReconstruccion.unidades_escenario_personalizado(
+            desglose_reconstruccion
+        )
 
     def __buscar_cotizaciones(self, ids_cotizacion: list[int], id_solicitud: int) -> list[Cotizacion]:
         cotizaciones: list[Cotizacion] = []
