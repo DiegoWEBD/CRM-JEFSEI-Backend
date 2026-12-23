@@ -113,17 +113,16 @@ class CalculadoraDesgloseUnidades:
         valor_uf: float,
         prima_neta_minima: float | None = None,
     ) -> list[DesgloseUnidad]:
-        """Reparte la prima de una opción de cobertura entre las unidades.
+        """Calcula la prima de una opción de cobertura para cada unidad.
 
-        El cálculo de primas se hace una única vez sobre el monto asegurado
-        total de las unidades activas (la suma de sus montos asegurados: el
-        personalizado si existe, si no el sugerido, redondeado a la centena
-        superior); cada prima se multiplica luego por el `prorrateo_pago` de la
-        unidad (monto asegurado de la unidad sobre el total), que es la
-        porción de prima que paga cada propietario.
+        El cálculo se repite por unidad usando su monto asegurado y las tasas de
+        la cotización (tasa afecta, tasa política, tasa exenta). Las asistencias
+        se prorratean por el `prorrateo_pago` de la unidad (monto asegurado de la
+        unidad sobre el total de activas), de modo que el total de asistencias se
+        conserve.
 
-        Las unidades descartadas no aportan al total ni reparten prima
-        (`prorrateo_pago` 0).
+        Las unidades descartadas no aportan al total ni generan prima
+        (`prorrateo_pago` 0, monto 0).
 
         Con la prima bruta de cada unidad se calcula además su valor de cuota
         (factor de la compañía o fórmula genérica) y su valor en pesos.
@@ -133,19 +132,16 @@ class CalculadoraDesgloseUnidades:
         suma a la prima afecta y se recalculan IVA y prima bruta.
         """
 
-        total_asegurado = CalculadoraDesgloseReconstruccion.total_monto_asegurado(desglose_reconstruccion)
-        totales = CalculadoraDesgloseUnidades.calcular_totales(cotizacion, opcion, monto_base=total_asegurado)
-
         return [
             CalculadoraDesgloseUnidades.calcular_desglose_unidad_pago(
-                totales, item, cantidad_cuotas, factores_cuotas, valor_uf, prima_neta_minima
+                opcion, item, cantidad_cuotas, factores_cuotas, valor_uf, prima_neta_minima
             )
             for item in desglose_reconstruccion
         ]
 
     @staticmethod
     def calcular_desglose_unidad_pago(
-        totales: TotalesPrima,
+        opcion: OpcionCobertura,
         item: DesgloseReconstruccionUnidad,
         cantidad_cuotas: int,
         factores_cuotas: list[FactorCuotasCompany],
@@ -153,12 +149,22 @@ class CalculadoraDesgloseUnidades:
         prima_neta_minima: float | None = None,
     ) -> DesgloseUnidad:
         prorrateo_pago = item.prorrateo_pago  # monto asegurado de la unidad / total de activas
+        monto_asegurado = item.monto_asegurado
 
-        prima_afecta = CalculadoraDesgloseUnidades._prorratear(totales.prima_afecta, prorrateo_pago)
-        prima_excenta = CalculadoraDesgloseUnidades._prorratear(totales.prima_excenta, prorrateo_pago)
-        prima_neta = CalculadoraDesgloseUnidades._prorratear(totales.prima_neta, prorrateo_pago)
-        prima_iva = CalculadoraDesgloseUnidades._prorratear(totales.prima_iva, prorrateo_pago)
-        prima_bruta = CalculadoraDesgloseUnidades._prorratear(totales.prima_bruta, prorrateo_pago)
+        prima_afecta = ServicioCalculoPrimas.calcular_prima_afecta(
+            monto_asegurado,
+            opcion.tasa_afecta,
+            opcion.tasa_politica,
+            opcion.asistencia_afecta * prorrateo_pago,
+        )
+        prima_excenta = ServicioCalculoPrimas.calcular_prima_excenta(
+            monto_asegurado,
+            opcion.tasa_excenta,
+            opcion.asistencia_excenta * prorrateo_pago,
+        )
+        prima_neta = ServicioCalculoPrimas.calcular_prima_neta(prima_afecta, prima_excenta)
+        prima_iva = ServicioCalculoPrimas.calcular_iva_prima_afecta(prima_afecta)
+        prima_bruta = ServicioCalculoPrimas.calcular_prima_bruta(prima_neta, prima_iva)
 
         if prima_neta_minima is not None:
             prima_afecta, prima_excenta, prima_neta, prima_iva, prima_bruta = (

@@ -204,7 +204,7 @@ class TestGenerarDesgloseUnidadesValidaciones:
 @pytest.mark.unit
 class TestGenerarDesgloseUnidadesExcel:
 
-    def test_calcula_las_primas_una_unica_vez_y_las_reparte_por_prorrateo_de_pago(self):
+    def test_calcula_las_primas_por_unidad_usando_la_tasa_y_prorrateo_de_pago(self):
         use_case, generador_excel = _use_case()
 
         ruta = use_case.ejecutar(id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF, rut_usuario='1-1')
@@ -242,9 +242,10 @@ class TestGenerarDesgloseUnidadesExcel:
 
         desglose = detalle.desglose
 
-        # El cálculo único sobre el total sugerido (600 UF) da:
-        # afecta 0,36 | excenta 1,152 | neta 1,512 | IVA 0,0684 | bruta 1,5804
-        # y se reparte por el prorrateo de pago de cada unidad (sin redondear)
+        # El cálculo se hace por unidad con su monto asegurado y la tasa de la cotización.
+        # Las asistencias se prorratean por prorrateo_pago (aquí 0).
+        # Depto 1 (200 UF, 1/3): afecta 0,12 | excenta 0,384 | neta 0,504 | IVA 0,0228 | bruta 0,5268
+        # Depto 2 (400 UF, 2/3): afecta 0,24 | excenta 0,768 | neta 1,008 | IVA 0,0456 | bruta 1,0536
         assert [u.identificador_unidad for u in desglose] == ['Depto 1', 'Depto 2']
 
         assert desglose[0].prorrateo_pago == pytest.approx(1 / 3)
@@ -269,7 +270,7 @@ class TestGenerarDesgloseUnidadesExcel:
         assert desglose[1].valor_cuota_uf == pytest.approx(2.1072)
         assert desglose[1].valor_cuota_pesos == pytest.approx(80073.6)
 
-    def test_las_asistencias_se_incluyen_en_el_calculo_unico(self):
+    def test_las_asistencias_se_prorratean_por_unidad(self):
         cotizacion = _cotizacion()
         cotizacion.opciones[0].asistencia_afecta = 5.0
         cotizacion.opciones[0].asistencia_excenta = 3.0
@@ -280,7 +281,8 @@ class TestGenerarDesgloseUnidadesExcel:
         _, _, escenarios, _ = generador_excel.generar.call_args.args
         desglose = escenarios[0].detalles[0].desglose
 
-        # Prima afecta total = 0,36 + 5 = 5,36 y excenta = 1,152 + 3 = 4,152 (sin redondear)
+        # Tasas sobre el monto de cada unidad + asistencias prorrateadas (1/3 y 2/3).
+        # Depto 1: afecta = 0,12 + 5*(1/3) = 1,7866..., exenta = 0,384 + 3*(1/3) = 1,384
         assert desglose[0].prima_afecta == pytest.approx(1.7866666666666664)
         assert desglose[0].prima_excenta == pytest.approx(1.384)
         assert desglose[1].prima_afecta == pytest.approx(3.573333333333333)
@@ -383,3 +385,43 @@ class TestGenerarDesgloseUnidadesExcel:
                 id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF,
                 rut_usuario='1-1', tipo_seguro='otra',
             )
+
+    def test_monto_personalizado_usa_monto_efectivo_por_unidad_con_fallback_al_sugerido(self):
+        # Depto 1: personalizado 300 (en vez de sugerido 200). Depto 2: sin personalizado => usa sugerido 400.
+        # Total efectivo = 700.
+        desglose = CalculadoraDesgloseReconstruccion.calcular(4760.0, [
+            UnidadAlicuota(
+                identificador_unidad='Depto 1', prorrateo=0.030456521, fila_origen=2,
+                monto_asegurado_personalizado=300.0,
+            ),
+            UnidadAlicuota(identificador_unidad='Depto 2', prorrateo=0.069543479, fila_origen=3),
+        ])
+        use_case, generador_excel = _use_case(desglose=desglose, total_sugerido=700.0)
+
+        use_case.ejecutar(
+            id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF,
+            rut_usuario='1-1', usar_monto_sugerido=False, usar_monto_personalizado=True,
+        )
+
+        _, _, escenarios, _ = generador_excel.generar.call_args.args
+
+        assert [e.etiqueta for e in escenarios] == ['Monto personalizado']
+        assert escenarios[0].total_monto == 700.0
+
+        desglose_resultado = escenarios[0].detalles[0].desglose
+        assert desglose_resultado[0].monto_asegurado == 300.0
+        assert desglose_resultado[1].monto_asegurado == 400.0
+        assert desglose_resultado[0].prorrateo_pago == pytest.approx(300.0 / 700.0)
+        assert desglose_resultado[1].prorrateo_pago == pytest.approx(400.0 / 700.0)
+
+    def test_monto_personalizado_puede_convivir_con_sugerido_y_ejemplos(self):
+        use_case, generador_excel = _use_case()
+
+        use_case.ejecutar(
+            id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF,
+            rut_usuario='1-1', usar_monto_sugerido=True, usar_monto_personalizado=True, montos_ejemplo=[1000.0],
+        )
+
+        _, _, escenarios, _ = generador_excel.generar.call_args.args
+
+        assert [e.etiqueta for e in escenarios] == ['Monto sugerido', 'Monto personalizado', 'Monto 1.000 UF']

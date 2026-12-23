@@ -1,4 +1,5 @@
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -289,7 +290,8 @@ class TestArmarEstudioUnidadesResultado:
             2000.0,
         )
 
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
 
         assert resultado.cantidad_unidades_descartadas == 1
         assert len(resultado.grupos) == 1
@@ -316,7 +318,8 @@ class TestArmarEstudioUnidadesResultado:
             2000.0,
         )
 
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
 
         grupo = resultado.grupos[0]
         # m2_maximo = prorrateo_maximo * metros_cuadrados = 0.0730 * 1000 = 73.0
@@ -337,7 +340,8 @@ class TestArmarEstudioUnidadesResultado:
             4000.0,
         )
 
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
 
         assert [grupo.monto_asegurado for grupo in resultado.grupos] == [3000.0, 1000.0]
 
@@ -356,7 +360,8 @@ class TestArmarEstudioUnidadesResultado:
             2000.0,
         )
 
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
 
         grupo = resultado.grupos[0]
         prima = grupo.primas[0]
@@ -381,7 +386,8 @@ class TestArmarEstudioUnidadesResultado:
             2500.0,
         )
 
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
 
         valorizacion = resultado.valorizacion
         assert valorizacion.uf_por_metro_cuadrado == 10.0
@@ -406,7 +412,8 @@ class TestArmarEstudioUnidadesResultado:
             4000.0,
         )
 
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
 
         assert len(resultado.totales) == 1
         total = resultado.totales[0]
@@ -436,10 +443,93 @@ class TestArmarEstudioUnidadesResultado:
             1000.0,
         )
 
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
 
         tipos = [(total.nombre_company, total.tipo_cobertura) for total in resultado.totales]
         assert tipos == [('COMPANY UNO', 'incendio'), ('COMPANY UNO', 'incendio_sismo')]
+
+    def test_dos_coberturas_no_se_mezclan_en_resumen(self):
+        # Con incendio e incendio+sismo, cada bloque de resumen usa solo su cobertura.
+        cotizacion = _cotizacion(
+            id_company=1,
+            opciones=[
+                _opcion(tipo_cobertura='incendio', tasa_afecta=1.0),
+                _opcion(tipo_cobertura='incendio_sismo', tasa_afecta=2.0),
+            ],
+        )
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=cotizacion,
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', monto=1000.0, sugerido=1000.0),
+            ],
+            2000.0,
+        )
+
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
+        bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(resultado, cantidad_cuotas=12)
+
+        assert [b['tipo_cobertura'] for b in bloques] == ['incendio', 'incendio_sismo']
+        incendio = bloques[0]
+        sismo = bloques[1]
+        assert incendio['company_1_nombre'] == 'COMPANY UNO'
+        assert sismo['company_1_nombre'] == 'COMPANY UNO'
+        prima_incendio = float(incendio['tipos'][0]['company_1_prima_anual'].replace('.', '').replace(',', '.'))
+        prima_sismo = float(sismo['tipos'][0]['company_1_prima_anual'].replace('.', '').replace(',', '.'))
+        assert prima_sismo > prima_incendio
+
+    def test_escenarios_monto_sugerido_y_personalizado(self):
+        # Genera un escenario por monto configurado, con los montos correctos.
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [MagicMock(
+                id_unidad=1, identificador_unidad='D-1', prorrateo=1.0,
+                monto_reconstruccion=900.0, monto_asegurado_sugerido=1000.0,
+                monto_asegurado=1500.0, monto_asegurado_personalizado=1500.0,
+                prorrateo_pago=1.0, descartada=False,
+            )],
+            1500.0,
+        )
+
+        escenarios = uc.ejecutar(
+            **{**EJECUTAR_ARGS, 'usar_monto_sugerido': True, 'usar_monto_personalizado': True, 'montos_ejemplo': [2000.0]}
+        )
+
+        assert [e.etiqueta for e in escenarios] == ['Monto sugerido', 'Monto personalizado', 'Monto 2.000 UF']
+        assert escenarios[0].total_monto == 1000.0
+        assert escenarios[0].resultado.grupos[0].monto_total_uf == 1000.0
+        assert escenarios[1].total_monto == 1500.0
+        assert escenarios[1].resultado.grupos[0].monto_total_uf == 1500.0
+        assert escenarios[2].total_monto == 2000.0
+        assert escenarios[2].resultado.grupos[0].monto_total_uf == 2000.0
+
+    def test_sin_montos_configurados_rechaza(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0)],
+            1000.0,
+        )
+
+        with pytest.raises(ConflictoEnAccionException):
+            uc.ejecutar(**{**EJECUTAR_ARGS, 'usar_monto_sugerido': False, 'usar_monto_personalizado': False, 'montos_ejemplo': []})
+
 
 
 @pytest.mark.unit
@@ -472,9 +562,13 @@ class TestGenerarDocumentoEstudioUnidades:
             ],
             4000.0,
         )
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
 
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=12, valor_uf=39000.0)
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_base(resultado, cantidad_cuotas=12, valor_uf=39000.0)
+        bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(resultado, cantidad_cuotas=12)
+        if bloques:
+            contexto.update(bloques[0])
 
         assert contexto['mes_anio']
         assert ' de ' in contexto['mes_anio']
@@ -508,8 +602,12 @@ class TestGenerarDocumentoEstudioUnidades:
             5000.0,
         )
 
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=12, valor_uf=39000.0)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_base(resultado, cantidad_cuotas=12, valor_uf=39000.0)
+        bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(resultado, cantidad_cuotas=12)
+        if bloques:
+            contexto.update(bloques[0])
 
         # Con una sola compañía no hay diferencia, pero las claves deben existir
         assert 'diferencia_mensual' in contexto
@@ -526,10 +624,14 @@ class TestGenerarDocumentoEstudioUnidades:
             [_reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0)],
             1000.0,
         )
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
         resultado.cantidad_subterraneos = None
 
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=12, valor_uf=39000.0)
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_base(resultado, cantidad_cuotas=12, valor_uf=39000.0)
+        bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(resultado, cantidad_cuotas=12)
+        if bloques:
+            contexto.update(bloques[0])
 
         assert contexto['monto_asegurado_total'] == '1.000'
 
@@ -544,14 +646,18 @@ class TestGenerarDocumentoEstudioUnidades:
             [_reconstruccion(1, 'D-1', monto=1000.0, sugerido=1000.0)],
             1000.0,
         )
-        resultado = uc.ejecutar(**EJECUTAR_ARGS)
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
 
-        with patch(f'{MODULO}.renderizar_plantilla_pptx') as render_mock:
-            ruta = uc.generar_documento(resultado, valor_uf=39000.0, cantidad_cuotas=12)
+        def _fake_render(plantilla, salida, contexto):
+            Path(salida).parent.mkdir(parents=True, exist_ok=True)
+            Path(salida).write_bytes(b'pptx')
+
+        with patch(f'{MODULO}.renderizar_plantilla_pptx', side_effect=_fake_render) as render_mock:
+            ruta = uc.generar_documento(escenarios, valor_uf=39000.0, cantidad_cuotas=12)
 
         render_mock.assert_called_once()
-        assert str(render_mock.call_args[0][1]) == ruta
-        assert ruta.endswith(f'estudio_unidades_id_{resultado.id_prospecto}.pptx')
+        assert ruta.endswith('.zip')
+        assert Path(ruta).exists()
 
     def test_frase_diferencia_colectiva_nombra_mas_barata(self):
         """Con seguro colectivo la frase nombra a la compañía más barata."""
@@ -604,10 +710,14 @@ class TestGenerarDocumentoEstudioUnidades:
         ]
 
         uc, _, _ = _use_case()
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=11, valor_uf=39000.0)
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_base(resultado, cantidad_cuotas=11, valor_uf=39000.0)
+        bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(resultado, cantidad_cuotas=11)
+        if bloques:
+            contexto.update(bloques[0])
 
         assert contexto['diferencia_pct'] == '21,29 %'
-        assert contexto['frase_diferencia'] == 'FID SEGUROS es alrededor de 21,29 % más económica en todos los tipos de departamento.'
+        assert 'FID SEGUROS es alrededor de 21,29 %' in contexto['frase_diferencia']
+        assert 'tipos de departamento' in contexto['frase_diferencia']
 
     def test_frase_diferencia_individual_es_neutral(self):
         """Con seguro individual la frase es neutral (el piso de prima puede alterar el orden)."""
@@ -660,7 +770,15 @@ class TestGenerarDocumentoEstudioUnidades:
         ]
 
         uc, _, _ = _use_case()
-        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_plantilla(resultado, cantidad_cuotas=11, valor_uf=39000.0)
+        contexto = uc._ArmarEstudioUnidadesUseCase__contexto_base(resultado, cantidad_cuotas=11, valor_uf=39000.0)
+        bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(resultado, cantidad_cuotas=11)
+        if bloques:
+            contexto.update(bloques[0])
 
         assert contexto['diferencia_pct'] == '21,29 %'
         assert contexto['frase_diferencia'] == 'La diferencia entre compañías es de 21,29 %.'
+
+
+
+
+

@@ -24,6 +24,7 @@ from app.infraestructura.estudio_comercial_condominio.generador_excel_desglose_u
 from app.infraestructura.lib.convertir_numero_a_formato_chileno import convertir_numero_a_formato_chileno
 
 ETIQUETA_MONTO_SUGERIDO = 'Monto sugerido'
+ETIQUETA_MONTO_PERSONALIZADO = 'Monto personalizado'
 
 
 class GenerarDesgloseUnidadesUseCase:
@@ -31,9 +32,11 @@ class GenerarDesgloseUnidadesUseCase:
 
     El cálculo de primas se hace una única vez por cotización y por monto
     configurado, sobre el monto asegurado total de ese escenario; cada prima se
-    reparte luego por el `prorrateo_pago` de cada unidad, que para los montos de
-    ejemplo es el prorrateo del monto sugerido. El Excel lista las unidades no
-    descartadas, con una hoja por monto configurado.
+    reparte luego por el `prorrateo_pago` de cada unidad. Para el monto sugerido
+    y los montos de ejemplo el reparto sigue el prorrateo del monto sugerido; para
+    el monto personalizado usa el monto efectivo por unidad (personalizado o, si no
+    existe, sugerido). El Excel lista las unidades no descartadas, con una hoja por
+    monto configurado.
 
     Si el seguro es `individual`, la prima neta de cada unidad no puede bajar de
     la prima neta mínima configurada para su compañía: al aplicarse, el
@@ -68,6 +71,7 @@ class GenerarDesgloseUnidadesUseCase:
         valor_uf: float,
         tipo_seguro: str = 'colectiva',
         usar_monto_sugerido: bool = True,
+        usar_monto_personalizado: bool = False,
         montos_ejemplo: list[float] | None = None,
         rut_usuario: str | None = None,
     ) -> str:
@@ -135,11 +139,11 @@ class GenerarDesgloseUnidadesUseCase:
                 'El monto asegurado sugerido total de las unidades activas debe ser mayor a cero'
             )
 
-        montos_configurados = self.__montos_configurados(usar_monto_sugerido, montos_ejemplo, total_sugerido)
+        montos_ejemplo_validos = self.__montos_ejemplo_validos(montos_ejemplo)
 
-        if not montos_configurados:
+        if not usar_monto_sugerido and not usar_monto_personalizado and not montos_ejemplo_validos:
             raise ConflictoEnAccionException(
-                'Debe configurar al menos un monto (sugerido o de ejemplo) para generar el desglose'
+                'Debe configurar al menos un monto (sugerido, personalizado o de ejemplo) para generar el desglose'
             )
 
         cotizaciones = self.__buscar_cotizaciones(ids_cotizacion, id_solicitud)
@@ -149,7 +153,10 @@ class GenerarDesgloseUnidadesUseCase:
         escenarios = self.__escenarios(
             desglose_reconstruccion=desglose_reconstruccion,
             total_sugerido=total_sugerido,
-            montos_configurados=montos_configurados,
+            usar_monto_sugerido=usar_monto_sugerido,
+            usar_monto_personalizado=usar_monto_personalizado,
+            total_personalizado=total_asegurado,
+            montos_ejemplo=montos_ejemplo_validos,
             cotizaciones=cotizaciones,
             cantidad_cuotas=cantidad_cuotas,
             valor_uf=valor_uf,
@@ -160,27 +167,10 @@ class GenerarDesgloseUnidadesUseCase:
 
         return self.generador_excel.generar(id_solicitud, desglose_reconstruccion, escenarios, encabezado)
 
-    def __montos_configurados(
-        self,
-        usar_monto_sugerido: bool,
-        montos_ejemplo: list[float],
-        total_sugerido: float,
-    ) -> list[tuple[str, float]]:
-        """(etiqueta, monto total) de cada hoja del Excel, en orden."""
+    def __montos_ejemplo_validos(self, montos_ejemplo: list[float]) -> list[float]:
+        """Montos de ejemplo válidos (> 0), conservando el orden recibido."""
 
-        montos: list[tuple[str, float]] = []
-
-        if usar_monto_sugerido:
-            montos.append((ETIQUETA_MONTO_SUGERIDO, total_sugerido))
-
-        for monto in montos_ejemplo:
-            if monto is None or monto <= 0:
-                continue
-
-            etiqueta = f'Monto {convertir_numero_a_formato_chileno(monto, decimales=0)} UF'
-            montos.append((etiqueta, float(monto)))
-
-        return montos
+        return [float(monto) for monto in montos_ejemplo if monto is not None and monto > 0]
 
     def __primas_minimas(
         self,
@@ -210,7 +200,10 @@ class GenerarDesgloseUnidadesUseCase:
         self,
         desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
         total_sugerido: float,
-        montos_configurados: list[tuple[str, float]],
+        usar_monto_sugerido: bool,
+        usar_monto_personalizado: bool,
+        total_personalizado: float,
+        montos_ejemplo: list[float],
         cotizaciones: list[Cotizacion],
         cantidad_cuotas: int,
         valor_uf: float,
@@ -220,11 +213,7 @@ class GenerarDesgloseUnidadesUseCase:
 
         escenarios: list[EscenarioMonto] = []
 
-        for etiqueta, total_monto in montos_configurados:
-            unidades_escenario = self.__unidades_escenario(
-                desglose_reconstruccion, total_monto, total_sugerido
-            )
-
+        def agregar_escenario(etiqueta: str, total_monto: float, unidades_escenario: list[DesgloseReconstruccionUnidad]) -> None:
             detalles: list[DetalleDesglose] = []
 
             for cotizacion in cotizaciones:
@@ -246,6 +235,28 @@ class GenerarDesgloseUnidadesUseCase:
 
             escenarios.append(
                 EscenarioMonto(etiqueta=etiqueta, total_monto=total_monto, detalles=detalles)
+            )
+
+        if usar_monto_sugerido:
+            agregar_escenario(
+                ETIQUETA_MONTO_SUGERIDO,
+                total_sugerido,
+                self.__unidades_escenario(desglose_reconstruccion, total_sugerido, total_sugerido),
+            )
+
+        if usar_monto_personalizado:
+            agregar_escenario(
+                ETIQUETA_MONTO_PERSONALIZADO,
+                total_personalizado,
+                self.__unidades_escenario_personalizado(desglose_reconstruccion),
+            )
+
+        for monto in montos_ejemplo:
+            etiqueta = f'Monto {convertir_numero_a_formato_chileno(monto, decimales=0)} UF'
+            agregar_escenario(
+                etiqueta,
+                float(monto),
+                self.__unidades_escenario(desglose_reconstruccion, float(monto), total_sugerido),
             )
 
         return escenarios
@@ -299,41 +310,21 @@ class GenerarDesgloseUnidadesUseCase:
         total_monto: float,
         total_sugerido: float,
     ) -> list[DesgloseReconstruccionUnidad]:
-        """Unidades con el monto del escenario repartido por el prorrateo sugerido.
+        """Unidades con el monto del escenario repartido por el prorrateo sugerido."""
 
-        El `prorrateo_pago` de cada unidad es su porción del monto sugerido sobre
-        el sugerido total; el monto asegurado del escenario se reparte con ese
-        mismo prorrateo. Las unidades descartadas quedan en 0.
-        """
+        return CalculadoraDesgloseReconstruccion.unidades_escenario_por_prorrateo_sugerido(
+            desglose_reconstruccion, total_monto, total_sugerido
+        )
 
-        items: list[DesgloseReconstruccionUnidad] = []
+    def __unidades_escenario_personalizado(
+        self,
+        desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
+    ) -> list[DesgloseReconstruccionUnidad]:
+        """Unidades con el monto efectivo por unidad (personalizado o sugerido)."""
 
-        for item in desglose_reconstruccion:
-            sugerido = item.monto_asegurado_sugerido or 0.0
-
-            if item.descartada or total_sugerido <= 0:
-                prorrateo_pago = 0.0
-                monto_asegurado = 0.0
-            else:
-                prorrateo_pago = sugerido / total_sugerido
-                monto_asegurado = total_monto * prorrateo_pago
-
-            items.append(
-                DesgloseReconstruccionUnidad(
-                    id_unidad=item.id_unidad,
-                    identificador_unidad=item.identificador_unidad,
-                    prorrateo=item.prorrateo,
-                    fila_origen=item.fila_origen,
-                    monto_reconstruccion=item.monto_reconstruccion,
-                    monto_asegurado_sugerido=item.monto_asegurado_sugerido,
-                    prorrateo_pago=prorrateo_pago,
-                    descartada=item.descartada,
-                    monto_asegurado=monto_asegurado,
-                    monto_asegurado_personalizado=None,
-                )
-            )
-
-        return items
+        return CalculadoraDesgloseReconstruccion.unidades_escenario_personalizado(
+            desglose_reconstruccion
+        )
 
     def __buscar_cotizaciones(self, ids_cotizacion: list[int], id_solicitud: int) -> list[Cotizacion]:
         cotizaciones: list[Cotizacion] = []

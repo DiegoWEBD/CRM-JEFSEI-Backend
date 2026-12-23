@@ -50,6 +50,10 @@ COLUMNAS_COMPARTIDAS = (
 )
 
 COLUMNAS_COTIZACION = (
+    'Prima afecta (UF)',
+    'Prima excenta (UF)',
+    'Prima neta (UF)',
+    'Prima IVA (UF)',
     'Prima bruta (UF)',
     'Valor cuota (UF)',
     'Valor cuota (CLP)',
@@ -191,7 +195,7 @@ class GeneradorExcelDesgloseUnidades:
         self.__escribir_totales_prorrateo(hoja, fila + len(unidades), unidades)
 
         hoja.freeze_panes = hoja.cell(row=fila_encabezados + 1, column=1)
-        self.__ajustar_anchos(hoja, cantidad_columnas, (18, 18, 26, 26, 22))
+        self.__ajustar_anchos(hoja, [16, 14, 22, 22, 18])
 
     def __escribir_fila_prorrateo(
         self,
@@ -317,7 +321,8 @@ class GeneradorExcelDesgloseUnidades:
         self.__escribir_fila_referencia(hoja, fila_totales + 1, detalles_ordenados)
 
         hoja.freeze_panes = hoja.cell(row=FILA_ENCABEZADOS + 1, column=1)
-        self.__ajustar_anchos(hoja, cantidad_columnas, (18, 22, 26))
+        anchos = [14, 16, 14] + [12, 12, 12, 11, 12, 13, 14] * len(detalles_ordenados)
+        self.__ajustar_anchos(hoja, anchos)
 
     def __escribir_fila_unidad(
         self,
@@ -337,16 +342,36 @@ class GeneradorExcelDesgloseUnidades:
         for fila_opcion in filas_opcion:
             escribir_celda(
                 hoja, fila, columna,
-                fila_opcion.prima_bruta,
+                fila_opcion.prima_afecta,
                 FORMATO_MONTO_UF, color_relleno=relleno,
             )
             escribir_celda(
                 hoja, fila, columna + 1,
-                fila_opcion.valor_cuota_uf,
+                fila_opcion.prima_excenta,
                 FORMATO_MONTO_UF, color_relleno=relleno,
             )
             escribir_celda(
                 hoja, fila, columna + 2,
+                fila_opcion.prima_neta,
+                FORMATO_MONTO_UF, color_relleno=relleno,
+            )
+            escribir_celda(
+                hoja, fila, columna + 3,
+                fila_opcion.prima_iva,
+                FORMATO_MONTO_UF, color_relleno=relleno,
+            )
+            escribir_celda(
+                hoja, fila, columna + 4,
+                fila_opcion.prima_bruta,
+                FORMATO_MONTO_UF, color_relleno=relleno,
+            )
+            escribir_celda(
+                hoja, fila, columna + 5,
+                fila_opcion.valor_cuota_uf,
+                FORMATO_MONTO_UF, color_relleno=relleno,
+            )
+            escribir_celda(
+                hoja, fila, columna + 6,
                 fila_opcion.valor_cuota_pesos,
                 FORMATO_MONTO_CLP, color_relleno=relleno,
             )
@@ -368,15 +393,31 @@ class GeneradorExcelDesgloseUnidades:
         columna = len(COLUMNAS_COMPARTIDAS) + 1
         for detalle in datos:
             escribir_celda(
-                hoja, fila, columna, sum(u.prima_bruta for u in detalle.desglose),
+                hoja, fila, columna, sum(u.prima_afecta for u in detalle.desglose),
                 FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_TOTAL,
             )
             escribir_celda(
-                hoja, fila, columna + 1, sum(u.valor_cuota_uf or 0.0 for u in detalle.desglose),
+                hoja, fila, columna + 1, sum(u.prima_excenta for u in detalle.desglose),
                 FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_TOTAL,
             )
             escribir_celda(
-                hoja, fila, columna + 2, sum(u.valor_cuota_pesos or 0 for u in detalle.desglose),
+                hoja, fila, columna + 2, sum(u.prima_neta for u in detalle.desglose),
+                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_TOTAL,
+            )
+            escribir_celda(
+                hoja, fila, columna + 3, sum(u.prima_iva for u in detalle.desglose),
+                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_TOTAL,
+            )
+            escribir_celda(
+                hoja, fila, columna + 4, sum(u.prima_bruta for u in detalle.desglose),
+                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_TOTAL,
+            )
+            escribir_celda(
+                hoja, fila, columna + 5, sum(u.valor_cuota_uf or 0.0 for u in detalle.desglose),
+                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_TOTAL,
+            )
+            escribir_celda(
+                hoja, fila, columna + 6, sum(u.valor_cuota_pesos or 0 for u in detalle.desglose),
                 FORMATO_MONTO_CLP, negrita=True, color_relleno=COLOR_TOTAL,
             )
             columna += len(COLUMNAS_COTIZACION)
@@ -392,15 +433,31 @@ class GeneradorExcelDesgloseUnidades:
         columna = len(COLUMNAS_COMPARTIDAS) + 1
         for detalle in datos:
             escribir_celda(
-                hoja, fila, columna, detalle.totales.prima_bruta,
+                hoja, fila, columna, detalle.totales.prima_afecta,
                 FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
             )
             escribir_celda(
-                hoja, fila, columna + 1, detalle.cuota_referencia_uf,
+                hoja, fila, columna + 1, detalle.totales.prima_excenta,
                 FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
             )
             escribir_celda(
-                hoja, fila, columna + 2, detalle.cuota_referencia_pesos,
+                hoja, fila, columna + 2, detalle.totales.prima_neta,
+                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
+            )
+            escribir_celda(
+                hoja, fila, columna + 3, detalle.totales.prima_iva,
+                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
+            )
+            escribir_celda(
+                hoja, fila, columna + 4, detalle.totales.prima_bruta,
+                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
+            )
+            escribir_celda(
+                hoja, fila, columna + 5, detalle.cuota_referencia_uf,
+                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
+            )
+            escribir_celda(
+                hoja, fila, columna + 6, detalle.cuota_referencia_pesos,
                 FORMATO_MONTO_CLP, negrita=True, color_relleno=COLOR_REFERENCIA,
             )
             columna += len(COLUMNAS_COTIZACION)
@@ -445,8 +502,6 @@ class GeneradorExcelDesgloseUnidades:
         )
 
     @staticmethod
-    def __ajustar_anchos(hoja, cantidad_columnas: int, anchos: tuple[int, ...]) -> None:
-        for columna in range(1, cantidad_columnas + 1):
-            hoja.column_dimensions[get_column_letter(columna)].width = anchos[
-                min(columna - 1, len(anchos) - 1)
-            ]
+    def __ajustar_anchos(hoja, anchos: list[int]) -> None:
+        for columna, ancho in enumerate(anchos, start=1):
+            hoja.column_dimensions[get_column_letter(columna)].width = ancho

@@ -228,6 +228,7 @@ class TestGenerarDesgloseUnidadesEndpoint:
         assert hoja_desglose['D6'].value == 'COMPANY'
         assert [celda.value for celda in hoja_desglose[7]] == [
             'Unidad', 'Monto asegurado (UF)', 'Prorrateo por monto asegurado',
+            'Prima afecta (UF)', 'Prima excenta (UF)', 'Prima neta (UF)', 'Prima IVA (UF)',
             'Prima bruta (UF)', 'Valor cuota (UF)', 'Valor cuota (CLP)',
         ]
         assert hoja_desglose['A8'].value == 'Depto 1'

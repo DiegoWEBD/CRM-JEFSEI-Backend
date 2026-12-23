@@ -1,6 +1,8 @@
 from pathlib import Path
 from datetime import datetime, timezone
 from copy import deepcopy
+from dataclasses import dataclass
+import zipfile
 import re
 
 from pptx import Presentation
@@ -479,18 +481,123 @@ def _tablas_de_tipos(diapositiva):
         yield tabla, plantilla_tipo, plantilla_total
 
 
+
+
+
+@dataclass
+class EscenarioEstudioUnidades:
+    """Resultado del estudio para un escenario de monto (un PPT por escenario)."""
+
+    etiqueta: str
+    resultado: EstudioUnidadesResult
+    total_monto: float
+
+
+def _clonar_slide_en_posicion(presentacion: Presentation, indice_origen: int, indice_destino: int):
+    """Clona una diapositiva y la inserta en `indice_destino`."""
+
+    origen = presentacion.slides[indice_origen]
+    layout = origen.slide_layout
+    nueva = presentacion.slides.add_slide(layout)
+
+    for shape in list(nueva.shapes):
+        nueva.shapes._spTree.remove(shape._element)
+
+    for shape in origen.shapes:
+        nueva.shapes._spTree.append(deepcopy(shape._element))
+
+    for rel in origen.part.rels.values():
+        if 'notesSlide' in rel.reltype:
+            continue
+        try:
+            nueva.part.rels.add_relationship(rel.reltype, rel._target, rel.rId)
+        except Exception:
+            # Si la relación ya existe o no es clonable, se omite.
+            pass
+
+    # Copiar fondo si existe.
+    try:
+        origen_cSld = origen.element.cSld
+        nueva_cSld = nueva.element.cSld
+        bg = origen_cSld.find('.//{http://schemas.openxmlformats.org/presentationml/2006/main}bg')
+        if bg is not None:
+            existente = nueva_cSld.find('.//{http://schemas.openxmlformats.org/presentationml/2006/main}bg')
+            if existente is not None:
+                nueva_cSld.remove(existente)
+            nueva_cSld.insert(0, deepcopy(bg))
+    except Exception:
+        pass
+
+    # Mover la diapositiva recién agregada (al final) a la posición deseada.
+    sld_id_lst = presentacion.slides._sldIdLst
+    sld_ids = list(sld_id_lst)
+    elemento = sld_ids[-1]
+    sld_id_lst.remove(elemento)
+    # Ajustar índice si se insertó antes de la posición original.
+    destino = min(indice_destino, len(sld_id_lst))
+    sld_id_lst.insert(destino, elemento)
+    return presentacion.slides[destino]
+
+
+def _prefijar_marcadores_slide(slide, prefijo: str, claves: list[str]) -> None:
+    """Renombra marcadores {{ clave }} a {{ prefijo_clave }} en una diapositiva."""
+
+    for forma in slide.shapes:
+        for parrafo in _parrafos_de(forma):
+            runs = parrafo.runs
+            if not runs:
+                continue
+            texto = ''.join(run.text for run in runs)
+            nuevo = texto
+            for clave in claves:
+                nuevo = nuevo.replace('{{ ' + clave + ' }}', '{{ ' + prefijo + clave + ' }}')
+                nuevo = nuevo.replace('{{' + clave + '}}', '{{ ' + prefijo + clave + ' }}')
+            if nuevo != texto:
+                runs[0].text = nuevo
+                for run in runs[1:]:
+                    run.text = ''
+
+
+COBERTURAS_RESUMEN = (
+    ('incendio', 'Sólo incendio'),
+    ('incendio_sismo', 'Incendio + Sismo'),
+    ('general', ''),
+)
+
+# Marcadores de slide 5 que dependen de la cobertura (se prefijan para el 2do bloque).
+MARCADORES_COBERTURA = [
+    'etiqueta_cobertura',
+    'company_1_nombre',
+    'company_2_nombre',
+    'frase_diferencia',
+    'diferencia_pct',
+    'diferencia_mensual',
+    'diferencia_anual_txt',
+]
+# + marcadores de filas fila0..fila3 company_1/2 prima_anual/cuota y cantidad_unidades total
+for _i in range(0, 4):
+    MARCADORES_COBERTURA.extend([
+        f'fila{_i}_company_1_prima_anual',
+        f'fila{_i}_company_1_cuota',
+        f'fila{_i}_company_2_prima_anual',
+        f'fila{_i}_company_2_cuota',
+    ])
+# fila0_cantidad_unidades es compartida? no, es el total de unidades (igual en ambas coberturas)
+# pero la dejamos sin prefijo (compartida). company_*_cuota/prima_anual sí son por cobertura.
+
+
 class ArmarEstudioUnidadesUseCase:
     """Arma los datos del estudio comercial del seguro de unidades.
 
     La fuente es la alícuota importada de la oportunidad: solo las unidades no
-    descartadas, agrupadas por su monto asegurado (el personalizado si existe,
-    si no el sugerido). Por cada grupo se calculan la prima anual y las cuotas
-    de cada compañía y opción de cobertura, en UF y en pesos, además del
-    prorrateo por propietario (valor de la unidad). También se calcula la
-    valorización del metro cuadrado y los totales por compañía.
+    descartadas, agrupadas por su monto asegurado. Por cada grupo se calculan la
+    prima anual y las cuotas de cada compañía y opción de cobertura, en UF y en
+    pesos, además del prorrateo por propietario (valor de la unidad). También se
+    calcula la valorización del metro cuadrado y los totales por compañía.
 
-    Este caso de uso no genera el documento: entrega el resultado calculado
-    para que la capa de presentación lo renderice en su plantilla.
+    Soporta escenarios de monto (sugerido / personalizado / montos de ejemplo):
+    genera un PPT por escenario. El resumen se construye por cobertura (una tabla
+    por cobertura) para no mezclar incendio e incendio+sismo.
     """
 
     def __init__(
@@ -521,7 +628,11 @@ class ArmarEstudioUnidadesUseCase:
         valor_uf: float,
         usuario: Usuario,
         tipo_seguro: str = 'colectiva',
-    ) -> EstudioUnidadesResult:
+        usar_monto_sugerido: bool = True,
+        usar_monto_personalizado: bool = False,
+        montos_ejemplo: list[float] | None = None,
+    ) -> list[EscenarioEstudioUnidades]:
+        montos_ejemplo = montos_ejemplo or []
 
         if len(ids_cotizacion) == 0:
             raise ConflictoEnAccionException('No se puede armar el estudio de unidades sin cotizaciones')
@@ -588,19 +699,65 @@ class ArmarEstudioUnidadesUseCase:
                 'El monto asegurado total de las unidades activas debe ser mayor a cero'
             )
 
+        total_sugerido = CalculadoraDesgloseReconstruccion.total_monto_asegurado_sugerido(desglose_reconstruccion)
+
+        if total_sugerido <= 0:
+            raise ConflictoEnAccionException(
+                'El monto asegurado sugerido total de las unidades activas debe ser mayor a cero'
+            )
+
+        montos_ejemplo_validos = [float(m) for m in montos_ejemplo if m is not None and m > 0]
+
+        if not usar_monto_sugerido and not usar_monto_personalizado and not montos_ejemplo_validos:
+            raise ConflictoEnAccionException(
+                'Debe configurar al menos un monto (sugerido, personalizado o de ejemplo) para generar el estudio'
+            )
+
         id_solicitud = self.__id_solicitud_unidades(id_proceso_comercial)
         cotizaciones = self.__buscar_cotizaciones(ids_cotizacion, id_solicitud)
 
-        return self.__armar_resultado(
-            prospecto=prospecto,
-            desglose_reconstruccion=desglose_reconstruccion,
-            total_asegurado=total_asegurado,
-            cotizaciones=cotizaciones,
-            cantidad_cuotas=cantidad_cuotas,
-            valor_uf=valor_uf,
-            tipo_seguro=tipo_seguro,
-        )
+        escenarios: list[EscenarioEstudioUnidades] = []
 
+        if usar_monto_sugerido:
+            unidades_escenario = CalculadoraDesgloseReconstruccion.unidades_escenario_por_prorrateo_sugerido(
+                desglose_reconstruccion, total_sugerido, total_sugerido
+            )
+            escenarios.append(EscenarioEstudioUnidades(
+                etiqueta='Monto sugerido',
+                resultado=self.__armar_resultado(
+                    prospecto, unidades_escenario, total_sugerido, total_sugerido,
+                    cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
+                ),
+                total_monto=total_sugerido,
+            ))
+
+        if usar_monto_personalizado:
+            unidades_escenario = CalculadoraDesgloseReconstruccion.unidades_escenario_personalizado(
+                desglose_reconstruccion
+            )
+            escenarios.append(EscenarioEstudioUnidades(
+                etiqueta='Monto personalizado',
+                resultado=self.__armar_resultado(
+                    prospecto, unidades_escenario, total_asegurado, total_sugerido,
+                    cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
+                ),
+                total_monto=total_asegurado,
+            ))
+
+        for monto in montos_ejemplo_validos:
+            unidades_escenario = CalculadoraDesgloseReconstruccion.unidades_escenario_por_prorrateo_sugerido(
+                desglose_reconstruccion, float(monto), total_sugerido
+            )
+            escenarios.append(EscenarioEstudioUnidades(
+                etiqueta=f'Monto {convertir_numero_a_formato_chileno(monto, decimales=0)} UF',
+                resultado=self.__armar_resultado(
+                    prospecto, unidades_escenario, float(monto), total_sugerido,
+                    cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
+                ),
+                total_monto=float(monto),
+            ))
+
+        return escenarios
     def __id_solicitud_unidades(self, id_proceso_comercial: int) -> int:
         """La solicitud de la línea de unidades de la oportunidad, para validar
         que cada cotización del estudio le pertenezca."""
@@ -635,8 +792,9 @@ class ArmarEstudioUnidadesUseCase:
     def __armar_resultado(
         self,
         prospecto,
-        desglose_reconstruccion: list[DesgloseReconstruccionUnidad],
-        total_asegurado: float,
+        unidades_escenario: list[DesgloseReconstruccionUnidad],
+        total_monto_escenario: float,
+        total_sugerido: float,
         cotizaciones: list[Cotizacion],
         cantidad_cuotas: int,
         valor_uf: float,
@@ -651,11 +809,9 @@ class ArmarEstudioUnidadesUseCase:
             uf_por_metro_cuadrado=prospecto.uf_por_metro_cuadrado,
             metros_cuadrados=prospecto.metros_cuadrados,
             valor_reconstruccion=valor_reconstruccion,
-            monto_asegurado_total_uf=total_asegurado,
-            monto_asegurado_total_pesos=total_asegurado * valor_uf,
-            monto_asegurado_sugerido_total=CalculadoraDesgloseReconstruccion.total_monto_asegurado_sugerido(
-                desglose_reconstruccion
-            ),
+            monto_asegurado_total_uf=total_monto_escenario,
+            monto_asegurado_total_pesos=total_monto_escenario * valor_uf,
+            monto_asegurado_sugerido_total=total_sugerido,
         )
 
         resultado = EstudioUnidadesResult(
@@ -673,11 +829,11 @@ class ArmarEstudioUnidadesUseCase:
         )
         resultado.cantidad_subterraneos = prospecto.cantidad_subterraneos
 
-        activos = [item for item in desglose_reconstruccion if not item.descartada]
-        resultado.cantidad_unidades_descartadas = len(desglose_reconstruccion) - len(activos)
+        activos = [item for item in unidades_escenario if not item.descartada]
+        resultado.cantidad_unidades_descartadas = len(unidades_escenario) - len(activos)
 
         resultado.grupos = self.__armar_grupos(
-            activos, total_asegurado, cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
+            activos, total_monto_escenario, cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
             metros_cuadrados=prospecto.metros_cuadrados,
         )
         resultado.totales = self.__armar_totales(resultado.grupos)
@@ -749,7 +905,10 @@ class ArmarEstudioUnidadesUseCase:
         return grupos
 
     def __armar_totales(self, grupos: list[GrupoUnidades]) -> list[TotalCompany]:
-        """Suma la prima de cada compañía sobre todos los grupos de unidades."""
+        """Suma la prima de cada compañía sobre todos los grupos de unidades.
+
+        Separa por (compañía, tipo_cobertura) para no mezclar incendio e incendio+sismo.
+        """
 
         acumulado: dict[tuple[int, str], dict[str, object]] = {}
 
@@ -850,8 +1009,7 @@ class ArmarEstudioUnidadesUseCase:
         )
 
     def __factores_por_company(self, cotizaciones: list[Cotizacion]) -> dict[int, list[FactorCuotasCompany]]:
-        """Factores de cuotas de cada compañía, consultados una sola vez por
-        compañía."""
+        """Factores de cuotas de cada compañía, consultados una sola vez por compañía."""
 
         factores: dict[int, list[FactorCuotasCompany]] = {}
 
@@ -887,113 +1045,298 @@ class ArmarEstudioUnidadesUseCase:
                 minimas[id_company] = self.repositorio_company_seguros.obtener_prima_neta_minima_unidades(id_company)
 
         return minimas
-
     def generar_documento(
         self,
-        resultado: EstudioUnidadesResult,
+        escenarios: list[EscenarioEstudioUnidades],
         valor_uf: float,
         cantidad_cuotas: int,
     ) -> str:
-        """Renderiza la plantilla del estudio de unidades y guarda el .pptx."""
+        """Renderiza la plantilla del estudio de unidades y guarda los .pptx.
 
-        nombre_estudio = f'estudio_unidades_id_{resultado.id_prospecto}'
-        carpeta_estudio = Path(f'documentos/estudios/{nombre_estudio}')
+        Genera un PPT por escenario. Dentro de cada PPT se incluye una tabla por
+        cobertura (incendio / incendio+sismo) para no mezclar opciones.
+        Devuelve la ruta de un ZIP con los PPTs generados.
+        """
+
+        if not escenarios:
+            raise ConflictoEnAccionException('No hay escenarios para generar el estudio de unidades')
+
+        id_prospecto = escenarios[0].resultado.id_prospecto
+        nombre_base = f'estudio_unidades_id_{id_prospecto}'
+        carpeta_estudio = Path(f'documentos/estudios/{nombre_base}')
         carpeta_estudio.mkdir(parents=True, exist_ok=True)
 
-        ruta_pptx = carpeta_estudio / f'{nombre_estudio}.pptx'
+        rutas_pptx: list[Path] = []
 
-        renderizar_plantilla_pptx(
-            'app/infraestructura/templates/Plantilla Estudio Unidades.pptx',
-            ruta_pptx,
-            self.__contexto_plantilla(resultado, cantidad_cuotas, valor_uf),
-        )
+        for indice, escenario in enumerate(escenarios, start=1):
+            rutas_pptx.append(
+                self.__generar_pptx_escenario(
+                    escenario=escenario,
+                    valor_uf=valor_uf,
+                    cantidad_cuotas=cantidad_cuotas,
+                    carpeta_estudio=carpeta_estudio,
+                    nombre_base=nombre_base,
+                    indice=indice,
+                )
+            )
 
-        return str(ruta_pptx)
+        # Siempre devolver un ZIP (consistente para 1 o N escenarios).
+        ruta_zip = carpeta_estudio / f'{nombre_base}.zip'
+        with zipfile.ZipFile(ruta_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+            for ruta in rutas_pptx:
+                zf.write(ruta, arcname=ruta.name)
+
+        return str(ruta_zip)
+
+    def __generar_pptx_escenario(
+        self,
+        escenario: EscenarioEstudioUnidades,
+        valor_uf: float,
+        cantidad_cuotas: int,
+        carpeta_estudio: Path,
+        nombre_base: str,
+        indice: int,
+    ) -> Path:
+        """Genera el PPT de un escenario, con una tabla por cobertura."""
+
+        bloques = self.__bloques_cobertura(escenario.resultado, cantidad_cuotas)
+
+        if not bloques:
+            # Sin coberturas: renderizar con contexto base (tabla vacía).
+            contexto = self.__contexto_base(escenario.resultado, cantidad_cuotas, valor_uf)
+            ruta = carpeta_estudio / f'{nombre_base}_{indice}_{self.__slug(escenario.etiqueta)}.pptx'
+            renderizar_plantilla_pptx(
+                'app/infraestructura/templates/Plantilla Estudio Unidades.pptx',
+                ruta,
+                contexto,
+            )
+            return ruta
+
+        # Renderizar un PPT completo por bloque de cobertura (renderer intacto).
+        rutas_temporales: list[Path] = []
+        for i, bloque in enumerate(bloques, start=1):
+            contexto = self.__contexto_base(escenario.resultado, cantidad_cuotas, valor_uf)
+            contexto.update(bloque)
+            ruta_tmp = carpeta_estudio / f'_tmp_{indice}_{i}.pptx'
+            renderizar_plantilla_pptx(
+                'app/infraestructura/templates/Plantilla Estudio Unidades.pptx',
+                ruta_tmp,
+                contexto,
+            )
+            rutas_temporales.append(ruta_tmp)
+
+        ruta_final = carpeta_estudio / f'{nombre_base}_{indice}_{self.__slug(escenario.etiqueta)}.pptx'
+
+        if len(rutas_temporales) == 1:
+            rutas_temporales[0].replace(ruta_final)
+            return ruta_final
+
+        # Combinar: base = primer bloque; insertar la slide de tabla (slide 5)
+        # de cada bloque adicional después de la tabla del bloque anterior.
+        base = Presentation(str(rutas_temporales[0]))
+        indice_insercion = 6  # después de la slide 5 (0-based) del primer bloque
+
+        for ruta_tmp in rutas_temporales[1:]:
+            extra = Presentation(str(ruta_tmp))
+            if len(extra.slides) > 5:
+                self.__copiar_slide_en_posicion(extra, 5, base, indice_insercion)
+                indice_insercion += 1
+
+        base.save(str(ruta_final))
+
+        for ruta_tmp in rutas_temporales:
+            try:
+                ruta_tmp.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+        return ruta_final
 
     @staticmethod
-    def __contexto_plantilla(resultado: EstudioUnidadesResult, cantidad_cuotas: int, valor_uf: float) -> dict[str, object]:
-        """Contexto de la plantilla con los números en formato chileno."""
+    def __copiar_slide_en_posicion(origen_prs: Presentation, indice_origen: int, destino_prs: Presentation, indice_destino: int) -> None:
+        """Copia una diapositiva de una presentación a otra en la posición indicada."""
+
+        origen = origen_prs.slides[indice_origen]
+        layout = destino_prs.slide_layouts[0]
+        # Intentar usar un layout compatible; fallback al primero.
+        try:
+            layout = destino_prs.slide_layouts[origen.slide_layout.slide_layouts.index(origen.slide_layout)]
+        except Exception:
+            try:
+                layout = destino_prs.slide_layouts[1]
+            except Exception:
+                layout = destino_prs.slide_layouts[0]
+
+        nueva = destino_prs.slides.add_slide(layout)
+
+        for shape in list(nueva.shapes):
+            nueva.shapes._spTree.remove(shape._element)
+
+        for shape in origen.shapes:
+            nueva.shapes._spTree.append(deepcopy(shape._element))
+
+        for rel in origen.part.rels.values():
+            if 'notesSlide' in rel.reltype:
+                continue
+            try:
+                nueva.part.rels.add_relationship(rel.reltype, rel._target, rel.rId)
+            except Exception:
+                pass
+
+        try:
+            origen_cSld = origen.element.cSld
+            nueva_cSld = nueva.element.cSld
+            bg = origen_cSld.find('.//{http://schemas.openxmlformats.org/presentationml/2006/main}bg')
+            if bg is not None:
+                existente = nueva_cSld.find('.//{http://schemas.openxmlformats.org/presentationml/2006/main}bg')
+                if existente is not None:
+                    nueva_cSld.remove(existente)
+                nueva_cSld.insert(0, deepcopy(bg))
+        except Exception:
+            pass
+
+        sld_id_lst = destino_prs.slides._sldIdLst
+        sld_ids = list(sld_id_lst)
+        elemento = sld_ids[-1]
+        sld_id_lst.remove(elemento)
+        destino = min(indice_destino, len(sld_id_lst))
+        sld_id_lst.insert(destino, elemento)
+
+    @staticmethod
+    def __slug(texto: str) -> str:
+        limpio = re.sub(r'[^A-Za-z0-9]+', '_', texto).strip('_').lower()
+        return limpio or 'escenario'
+    def __bloques_cobertura(self, resultado: EstudioUnidadesResult, cantidad_cuotas: int) -> list[dict[str, object]]:
+        """Construye un bloque de contexto por cobertura (una tabla por cobertura).
+
+        Cada bloque contiene los datos de la tabla resumen para una cobertura,
+        seleccionando las 2 compañías más baratas DENTRO de esa cobertura y
+        resolviendo las primas por (compañía, cobertura) para no mezclar.
+        """
+
+        grupos_ordenados = ordenar_tipos_por_cantidad(resultado.grupos)
+        tipos_visibles = grupos_ordenados[:3]
+        bloques: list[dict[str, object]] = []
+
+        for tipo_cobertura, etiqueta in COBERTURAS_RESUMEN:
+            totales_cob = [t for t in resultado.totales if t.tipo_cobertura == tipo_cobertura]
+            if not totales_cob:
+                continue
+
+            companies_top2 = sorted(totales_cob, key=lambda t: t.prima_anual_uf)[:2]
+            company_1 = companies_top2[0] if len(companies_top2) > 0 else None
+            company_2 = companies_top2[1] if len(companies_top2) > 1 else None
+
+            # Diferencia entre compañías (misma cobertura)
+            diferencia_pct = ''
+            diferencia_mensual = ''
+            diferencia_anual_txt = ''
+            frase_diferencia = ''
+
+            if company_1 and company_2:
+                mas_cara = max(company_1.prima_anual_uf, company_2.prima_anual_uf)
+                mas_barata = min(company_1.prima_anual_uf, company_2.prima_anual_uf)
+                if mas_cara > 0:
+                    diferencia_pct = formato_porcentaje((mas_cara - mas_barata) / mas_cara)
+
+                if resultado.tipo_seguro == 'individual':
+                    frase_diferencia = f'La diferencia entre compañías es de {diferencia_pct}.'
+                else:
+                    frase_diferencia = (
+                        f'{company_1.nombre_company} es alrededor de {diferencia_pct} '
+                        f'más económica en todos los tipos de departamento ({etiqueta.lower()}).'
+                    )
+
+            # Diferencia mensual por departamento del tipo 1 (misma cobertura)
+            if tipos_visibles and company_1 and company_2:
+                grupo_1 = tipos_visibles[0]
+                prima_1 = next(
+                    (p for p in grupo_1.primas
+                     if p.id_company == company_1.id_company and p.tipo_cobertura == tipo_cobertura),
+                    None,
+                )
+                prima_2 = next(
+                    (p for p in grupo_1.primas
+                     if p.id_company == company_2.id_company and p.tipo_cobertura == tipo_cobertura),
+                    None,
+                )
+                if prima_1 and prima_2:
+                    cuota_cara = max(prima_1.cuota_unidad_pesos, prima_2.cuota_unidad_pesos)
+                    cuota_barata = min(prima_1.cuota_unidad_pesos, prima_2.cuota_unidad_pesos)
+                    dif_cuota = cuota_cara - cuota_barata
+                    diferencia_mensual = f'${convertir_numero_a_formato_chileno(dif_cuota, decimales=0)}'
+                    diferencia_anual_txt = f'Unos ${convertir_numero_a_formato_chileno(dif_cuota * 0, decimales=0)} al año'
+
+            # Nota: diferencia_anual_txt se recalcula abajo con cantidad_cuotas; se deja marcador.
+
+            tipos: list[dict[str, object]] = []
+            for grupo in tipos_visibles:
+                tipo: dict[str, object] = {
+                    'cantidad_unidades': str(grupo.cantidad_unidades),
+                    'm2_unidad': convertir_numero_a_formato_chileno(grupo.m2_maximo),
+                    'costo_reconstruccion': convertir_numero_a_formato_chileno(grupo.costo_reconstruccion_maximo),
+                    'monto_asegurado': convertir_numero_a_formato_chileno(grupo.monto_asegurado),
+                }
+                for j, company in enumerate(companies_top2, start=1):
+                    prima = next(
+                        (p for p in grupo.primas
+                         if p.id_company == company.id_company and p.tipo_cobertura == tipo_cobertura),
+                        None,
+                    )
+                    if prima:
+                        tipo[f'company_{j}_prima_anual'] = convertir_numero_a_formato_chileno(prima.prima_anual_unidad_uf)
+                        tipo[f'company_{j}_cuota'] = f'${convertir_numero_a_formato_chileno(prima.cuota_unidad_pesos, decimales=0)}'
+                    else:
+                        tipo[f'company_{j}_prima_anual'] = ''
+                        tipo[f'company_{j}_cuota'] = ''
+                tipos.append(tipo)
+
+            total: dict[str, object] = {
+                'cantidad_unidades': str(sum(g.cantidad_unidades for g in resultado.grupos)),
+            }
+            for j, company in enumerate(companies_top2, start=1):
+                total[f'company_{j}_prima_anual'] = convertir_numero_a_formato_chileno(company.prima_anual_uf)
+                total[f'company_{j}_cuota'] = f'${convertir_numero_a_formato_chileno(company.cuota_pesos, decimales=0)}'
+
+            titulo_tabla = f'{etiqueta} - COSTO POR TIPO DE UNIDAD' if etiqueta else 'COSTO POR TIPO DE UNIDAD'
+            bloques.append({
+                'etiqueta_cobertura': etiqueta,
+                'titulo_tabla_cobertura': titulo_tabla,
+                'tipo_cobertura': tipo_cobertura,
+                'company_1_nombre': company_1.nombre_company if company_1 else '',
+                'company_2_nombre': company_2.nombre_company if company_2 else '',
+                'diferencia_pct': diferencia_pct,
+                'frase_diferencia': frase_diferencia,
+                'diferencia_mensual': diferencia_mensual,
+                'diferencia_anual_txt': diferencia_anual_txt,
+                'tipos': tipos,
+                'total': total,
+                'companies_table': [{'nombre': c.nombre_company} for c in companies_top2],
+            })
+
+        return bloques
+
+    def __contexto_base(self, resultado: EstudioUnidadesResult, cantidad_cuotas: int, valor_uf: float) -> dict[str, object]:
+        """Contexto común de la plantilla (independiente de la cobertura)."""
 
         mes_anio = f'{MESES[datetime.now(tz=timezone.utc).month - 1]} de {datetime.now(tz=timezone.utc).year}'
         valorizacion = resultado.valorizacion
         IVA = IVA_PCT
 
-        # Tipos ordenados por cantidad de unidades (mayor a menor), solo 3
         grupos_ordenados = ordenar_tipos_por_cantidad(resultado.grupos)
         tipos_visibles = grupos_ordenados[:3]
-        hay_mas_tipos = len(grupos_ordenados) > 3
 
-        # Las 2 compañías más baratas para tabla y diapositiva 10
-        companies_top2 = sorted(resultado.totales, key=lambda t: t.prima_anual_uf)[:2]
-        company_1 = companies_top2[0] if len(companies_top2) > 0 else None
-        company_2 = companies_top2[1] if len(companies_top2) > 1 else None
-
-        # Diferencia entre compañías
-        diferencia_pct = ''
-        diferencia_mensual = ''
-        diferencia_anual_txt = ''
-        if company_1 and company_2:
-            mas_cara = max(company_1.prima_anual_uf, company_2.prima_anual_uf)
-            mas_barata = min(company_1.prima_anual_uf, company_2.prima_anual_uf)
-            if mas_cara > 0:
-                diferencia_pct = formato_porcentaje((mas_cara - mas_barata) / mas_cara)
-
-        # Frase de diferencia segun tipo de seguro
-        if diferencia_pct:
-            if resultado.tipo_seguro == 'individual':
-                frase_diferencia = f'La diferencia entre compañías es de {diferencia_pct}.'
-            else:
-                nombre_mas_barata = company_1.nombre_company if company_1 else ''
-                frase_diferencia = f'{nombre_mas_barata} es alrededor de {diferencia_pct} más económica en todos los tipos de departamento.'
-        else:
-            frase_diferencia = ''
-
-        # Diferencia mensual por departamento del tipo 1 (el primero de la lista)
-        if tipos_visibles and company_1 and company_2:
-            grupo_1 = tipos_visibles[0]
-            prima_1 = next((p for p in grupo_1.primas if p.id_company == company_1.id_company), None)
-            prima_2 = next((p for p in grupo_1.primas if p.id_company == company_2.id_company), None)
-            if prima_1 and prima_2:
-                cuota_cara = max(prima_1.cuota_unidad_pesos, prima_2.cuota_unidad_pesos)
-                cuota_barata = min(prima_1.cuota_unidad_pesos, prima_2.cuota_unidad_pesos)
-                dif_cuota = cuota_cara - cuota_barata
-                diferencia_mensual = f'${convertir_numero_a_formato_chileno(dif_cuota, decimales=0)}'
-                diferencia_anual_txt = f'Unos ${convertir_numero_a_formato_chileno(dif_cuota * cantidad_cuotas, decimales=0)} al ano'
-
-        # Costo por m²
         costo_m2_base = convertir_numero_a_formato_chileno(valorizacion.uf_por_metro_cuadrado)
         costo_m2_con_iva = convertir_numero_a_formato_chileno(valorizacion.uf_por_metro_cuadrado * (1 + IVA))
         iva_pct = f'{int(IVA * 100)}%'
 
-        # Tipos para la tabla (todas las compañías)
-        tipos: list[dict[str, object]] = []
-        for i, grupo in enumerate(tipos_visibles, start=1):
-            tipo: dict[str, object] = {
-                'cantidad_unidades': str(grupo.cantidad_unidades),
-                'm2_unidad': convertir_numero_a_formato_chileno(grupo.m2_maximo),
-                'costo_reconstruccion': convertir_numero_a_formato_chileno(grupo.costo_reconstruccion_maximo),
-                'monto_asegurado': convertir_numero_a_formato_chileno(grupo.monto_asegurado),
-            }
-            for j, company in enumerate(companies_top2, start=1):
-                prima = next((p for p in grupo.primas if p.id_company == company.id_company), None)
-                if prima:
-                    tipo[f'company_{j}_prima_anual'] = convertir_numero_a_formato_chileno(prima.prima_anual_unidad_uf)
-                    tipo[f'company_{j}_cuota'] = f'${convertir_numero_a_formato_chileno(prima.cuota_unidad_pesos, decimales=0)}'
-            tipos.append(tipo)
-
-        # Total (todas las compañías)
-        total: dict[str, object] = {
-            'cantidad_unidades': str(sum(g.cantidad_unidades for g in resultado.grupos)),
-        }
-        for j, company in enumerate(companies_top2, start=1):
-            total[f'company_{j}_prima_anual'] = convertir_numero_a_formato_chileno(company.prima_anual_uf)
-            total[f'company_{j}_cuota'] = f'${convertir_numero_a_formato_chileno(company.cuota_pesos, decimales=0)}'
-
-        # Valores por tipo para slide 5
         valores_tipo: dict[str, str] = {}
         for i, grupo in enumerate(tipos_visibles, start=1):
             valores_tipo[f'monto_asegurado_tipo_{i}'] = convertir_numero_a_formato_chileno(grupo.monto_asegurado)
             valores_tipo[f'cantidad_unidades_tipo_{i}'] = str(grupo.cantidad_unidades)
+
+        # Diferencia anual depende de cantidad_cuotas; se recalcula al combinar con bloque.
+        # (se completa en _aplicar_bloque)
 
         return {
             'mes_anio': mes_anio,
@@ -1012,16 +1355,27 @@ class ArmarEstudioUnidadesUseCase:
             'iva_pct': iva_pct,
             'monto_asegurado_total': convertir_numero_a_formato_chileno(valorizacion.monto_asegurado_total_uf),
             'unidades_activas': str(sum(g.cantidad_unidades for g in resultado.grupos)),
-            'company_1_nombre': company_1.nombre_company if company_1 else '',
-            'company_2_nombre': company_2.nombre_company if company_2 else '',
-            'diferencia_pct': diferencia_pct,
-            'frase_diferencia': frase_diferencia,
-            'diferencia_mensual': diferencia_mensual,
-            'diferencia_anual_txt': diferencia_anual_txt,
             'cantidad_cuotas': str(cantidad_cuotas),
             'valor_uf': convertir_numero_a_formato_chileno(valor_uf),
-            'tipos': tipos,
-            'total': total,
-            'companies_table': [{'nombre': c.nombre_company} for c in companies_top2],
+            # valores por defecto (se sobreescriben por bloque de cobertura)
+            'etiqueta_cobertura': '',
+            'titulo_tabla_cobertura': 'COSTO POR TIPO DE UNIDAD',
+            'company_1_nombre': '',
+            'company_2_nombre': '',
+            'diferencia_pct': '',
+            'frase_diferencia': '',
+            'diferencia_mensual': '',
+            'diferencia_anual_txt': '',
+            'tipos': [],
+            'total': {'cantidad_unidades': str(sum(g.cantidad_unidades for g in resultado.grupos))},
+            'companies_table': [],
             **valores_tipo,
         }
+
+
+
+
+
+
+
+

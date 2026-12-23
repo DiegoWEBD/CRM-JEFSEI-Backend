@@ -57,17 +57,20 @@ def armar_estudio_unidades(
     usuario: Usuario = Depends(permisos_requeridos('ARMAR_ESTUDIO_COMERCIAL')),
     use_case: ArmarEstudioUnidadesUseCase = Depends(get_armar_estudio_unidades_use_case)
 ):
-    resultado = use_case.ejecutar(
+    escenarios = use_case.ejecutar(
         id_proceso_comercial=request.id_proceso_comercial,
         ids_cotizacion=request.ids_cotizacion,
         cantidad_cuotas=request.cantidad_cuotas,
         valor_uf=request.valor_uf,
         tipo_seguro=request.tipo_seguro,
-        usuario=usuario
+        usar_monto_sugerido=request.usar_monto_sugerido,
+        usar_monto_personalizado=request.usar_monto_personalizado,
+        montos_ejemplo=request.montos_ejemplo,
+        usuario=usuario,
     )
 
     ruta_archivo = use_case.generar_documento(
-        resultado=resultado,
+        escenarios=escenarios,
         valor_uf=request.valor_uf,
         cantidad_cuotas=request.cantidad_cuotas,
     )
@@ -76,9 +79,11 @@ def armar_estudio_unidades(
         archivo_bytes = f.read()
     archivo_base64 = base64.b64encode(archivo_bytes).decode('utf-8')
 
+    nombre_archivo = os.path.basename(ruta_archivo)
+
     return {
         'archivo_base64': archivo_base64,
-        'nombre_archivo': f'estudio_unidades_{request.id_proceso_comercial}.pptx',
+        'nombre_archivo': nombre_archivo,
     }
 
 
@@ -95,6 +100,7 @@ def generar_desglose_unidades(
         valor_uf=request.valor_uf,
         tipo_seguro=request.tipo_seguro,
         usar_monto_sugerido=request.usar_monto_sugerido,
+        usar_monto_personalizado=request.usar_monto_personalizado,
         montos_ejemplo=request.montos_ejemplo,
         rut_usuario=usuario.rut
     )
