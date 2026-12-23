@@ -383,3 +383,43 @@ class TestGenerarDesgloseUnidadesExcel:
                 id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF,
                 rut_usuario='1-1', tipo_seguro='otra',
             )
+
+    def test_monto_personalizado_usa_monto_efectivo_por_unidad_con_fallback_al_sugerido(self):
+        # Depto 1: personalizado 300 (en vez de sugerido 200). Depto 2: sin personalizado => usa sugerido 400.
+        # Total efectivo = 700.
+        desglose = CalculadoraDesgloseReconstruccion.calcular(4760.0, [
+            UnidadAlicuota(
+                identificador_unidad='Depto 1', prorrateo=0.030456521, fila_origen=2,
+                monto_asegurado_personalizado=300.0,
+            ),
+            UnidadAlicuota(identificador_unidad='Depto 2', prorrateo=0.069543479, fila_origen=3),
+        ])
+        use_case, generador_excel = _use_case(desglose=desglose, total_sugerido=700.0)
+
+        use_case.ejecutar(
+            id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF,
+            rut_usuario='1-1', usar_monto_sugerido=False, usar_monto_personalizado=True,
+        )
+
+        _, _, escenarios, _ = generador_excel.generar.call_args.args
+
+        assert [e.etiqueta for e in escenarios] == ['Monto personalizado']
+        assert escenarios[0].total_monto == 700.0
+
+        desglose_resultado = escenarios[0].detalles[0].desglose
+        assert desglose_resultado[0].monto_asegurado == 300.0
+        assert desglose_resultado[1].monto_asegurado == 400.0
+        assert desglose_resultado[0].prorrateo_pago == pytest.approx(300.0 / 700.0)
+        assert desglose_resultado[1].prorrateo_pago == pytest.approx(400.0 / 700.0)
+
+    def test_monto_personalizado_puede_convivir_con_sugerido_y_ejemplos(self):
+        use_case, generador_excel = _use_case()
+
+        use_case.ejecutar(
+            id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF,
+            rut_usuario='1-1', usar_monto_sugerido=True, usar_monto_personalizado=True, montos_ejemplo=[1000.0],
+        )
+
+        _, _, escenarios, _ = generador_excel.generar.call_args.args
+
+        assert [e.etiqueta for e in escenarios] == ['Monto sugerido', 'Monto personalizado', 'Monto 1.000 UF']

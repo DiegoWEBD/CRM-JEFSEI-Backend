@@ -95,6 +95,7 @@ def generar_desglose_unidades(
         valor_uf=request.valor_uf,
         tipo_seguro=request.tipo_seguro,
         usar_monto_sugerido=request.usar_monto_sugerido,
+        usar_monto_personalizado=request.usar_monto_personalizado,
         montos_ejemplo=request.montos_ejemplo,
         rut_usuario=usuario.rut
     )
