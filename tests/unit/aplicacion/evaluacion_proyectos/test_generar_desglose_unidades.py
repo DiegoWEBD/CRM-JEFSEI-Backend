@@ -204,7 +204,7 @@ class TestGenerarDesgloseUnidadesValidaciones:
 @pytest.mark.unit
 class TestGenerarDesgloseUnidadesExcel:
 
-    def test_calcula_las_primas_una_unica_vez_y_las_reparte_por_prorrateo_de_pago(self):
+    def test_calcula_las_primas_por_unidad_usando_la_tasa_y_prorrateo_de_pago(self):
         use_case, generador_excel = _use_case()
 
         ruta = use_case.ejecutar(id_solicitud=10, ids_cotizacion=[7], cantidad_cuotas=CANTIDAD_CUOTAS, valor_uf=VALOR_UF, rut_usuario='1-1')
@@ -242,9 +242,10 @@ class TestGenerarDesgloseUnidadesExcel:
 
         desglose = detalle.desglose
 
-        # El cálculo único sobre el total sugerido (600 UF) da:
-        # afecta 0,36 | excenta 1,152 | neta 1,512 | IVA 0,0684 | bruta 1,5804
-        # y se reparte por el prorrateo de pago de cada unidad (sin redondear)
+        # El cálculo se hace por unidad con su monto asegurado y la tasa de la cotización.
+        # Las asistencias se prorratean por prorrateo_pago (aquí 0).
+        # Depto 1 (200 UF, 1/3): afecta 0,12 | excenta 0,384 | neta 0,504 | IVA 0,0228 | bruta 0,5268
+        # Depto 2 (400 UF, 2/3): afecta 0,24 | excenta 0,768 | neta 1,008 | IVA 0,0456 | bruta 1,0536
         assert [u.identificador_unidad for u in desglose] == ['Depto 1', 'Depto 2']
 
         assert desglose[0].prorrateo_pago == pytest.approx(1 / 3)
@@ -269,7 +270,7 @@ class TestGenerarDesgloseUnidadesExcel:
         assert desglose[1].valor_cuota_uf == pytest.approx(2.1072)
         assert desglose[1].valor_cuota_pesos == pytest.approx(80073.6)
 
-    def test_las_asistencias_se_incluyen_en_el_calculo_unico(self):
+    def test_las_asistencias_se_prorratean_por_unidad(self):
         cotizacion = _cotizacion()
         cotizacion.opciones[0].asistencia_afecta = 5.0
         cotizacion.opciones[0].asistencia_excenta = 3.0
@@ -280,7 +281,8 @@ class TestGenerarDesgloseUnidadesExcel:
         _, _, escenarios, _ = generador_excel.generar.call_args.args
         desglose = escenarios[0].detalles[0].desglose
 
-        # Prima afecta total = 0,36 + 5 = 5,36 y excenta = 1,152 + 3 = 4,152 (sin redondear)
+        # Tasas sobre el monto de cada unidad + asistencias prorrateadas (1/3 y 2/3).
+        # Depto 1: afecta = 0,12 + 5*(1/3) = 1,7866..., exenta = 0,384 + 3*(1/3) = 1,384
         assert desglose[0].prima_afecta == pytest.approx(1.7866666666666664)
         assert desglose[0].prima_excenta == pytest.approx(1.384)
         assert desglose[1].prima_afecta == pytest.approx(3.573333333333333)
