@@ -55,8 +55,7 @@ class DictRowProspectoAdapter:
             company_poliza_vigente = CompanySeguros(
                 id=id_company_planificacion,
                 nombre=nombre_company_planificacion,
-                factores_cuotas=[],
-                coberturas=[]
+                factores_cuotas=[]
             )
 
             planificacion = PlanificacionProspecto(

@@ -33,6 +33,5 @@ class TupleRowsCompanySegurosAdapter:
         return CompanySeguros(
             id=id,
             nombre=nombre,
-            factores_cuotas=factores,
-            coberturas=[]
+            factores_cuotas=factores
         )
