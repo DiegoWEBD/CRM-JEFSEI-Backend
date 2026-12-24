@@ -342,7 +342,7 @@ class ConsultaProspectosPostgresService(ConsultaProspectosService):
                 cur.execute(count_query, params)
                 total = cur.fetchone()['total'] # type: ignore
 
-                total_paginas = math.ceil(total / tamano_pagina) if total else 0
+                total_paginas = math.ceil(total / tamano_pagina) if total > 0 else 1
 
                 offset = (pagina - 1) * tamano_pagina
 
