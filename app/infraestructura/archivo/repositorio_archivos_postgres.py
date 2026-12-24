@@ -1,9 +1,24 @@
+from psycopg import sql
+
 from app.dominio.archivo.archivo import Archivo
 from app.dominio.archivo.repositorio_archivos import RepositorioArchivos
 from app.infraestructura.db.conexion import obtener_conexion
 
 
 class RepositorioArchivosPostgres(RepositorioArchivos):
+
+    @staticmethod
+    def _mapear_archivo(row) -> Archivo:
+        return Archivo(
+            id=row['id'],
+            id_prospecto=row['id_prospecto'],
+            nombre_almacenado=row['nombre_almacenado'],
+            nombre_original=row['nombre_original'],
+            tipo_contenido=row['tipo_contenido'],
+            tamano_bytes=row['tamano_bytes'],
+            rut_subido_por=row['rut_subido_por'],
+            created_at=row['created_at'],
+        )
 
     def insertar(
         self,
@@ -50,32 +65,53 @@ class RepositorioArchivosPostgres(RepositorioArchivos):
                     created_at=row['created_at'],
                 )
 
-    def listar_por_prospecto(self, id_prospecto: int) -> list[Archivo]:
+    def listar_por_prospecto(
+        self,
+        id_prospecto: int,
+        texto_busqueda: str | None,
+        pagina: int,
+        tamano_pagina: int,
+    ) -> tuple[list[Archivo], int]:
         with obtener_conexion() as conn:
             with conn.cursor() as cur:
-                query = '''
-                    select id, id_prospecto, nombre_almacenado, nombre_original,
-                           tipo_contenido, tamano_bytes, rut_subido_por, created_at
-                    from Archivo
-                    where id_prospecto = %(id_prospecto)s
-                    order by created_at desc
-                '''
-                params = {'id_prospecto': id_prospecto}
-                cur.execute(query, params)
-                rows = cur.fetchall()
-                return [
-                    Archivo(
-                        id=row['id'],
-                        id_prospecto=row['id_prospecto'],
-                        nombre_almacenado=row['nombre_almacenado'],
-                        nombre_original=row['nombre_original'],
-                        tipo_contenido=row['tipo_contenido'],
-                        tamano_bytes=row['tamano_bytes'],
-                        rut_subido_por=row['rut_subido_por'],
-                        created_at=row['created_at'],
-                    )
-                    for row in rows
+                condiciones: list[sql.Composable] = [
+                    sql.SQL('id_prospecto = %(id_prospecto)s')
                 ]
+                params: dict = {'id_prospecto': id_prospecto}
+
+                if texto_busqueda:
+                    condiciones.append(
+                        sql.SQL(
+                            "UNACCENT(LOWER(nombre_original)) LIKE UNACCENT(LOWER(%(texto_busqueda)s))"
+                        )
+                    )
+                    params['texto_busqueda'] = f"%{texto_busqueda}%"
+
+                where_clause = sql.SQL(' AND ').join(condiciones)
+
+                count_query = sql.SQL('''
+                    SELECT COUNT(*) AS total
+                    FROM Archivo
+                    WHERE {where_clause}
+                ''').format(where_clause=where_clause)
+                cur.execute(count_query, params)
+                row = cur.fetchone()
+                total = row['total'] if row else 0
+
+                offset = (pagina - 1) * tamano_pagina
+                data_query = sql.SQL('''
+                    SELECT id, id_prospecto, nombre_almacenado, nombre_original,
+                           tipo_contenido, tamano_bytes, rut_subido_por, created_at
+                    FROM Archivo
+                    WHERE {where_clause}
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT %(tamano_pagina)s OFFSET %(offset)s
+                ''').format(where_clause=where_clause)
+                data_params = {**params, 'tamano_pagina': tamano_pagina, 'offset': offset}
+                cur.execute(data_query, data_params)
+                rows = cur.fetchall()
+
+                return [self._mapear_archivo(row) for row in rows], total
 
     def obtener_por_id(self, id_archivo: int) -> Archivo | None:
         with obtener_conexion() as conn:

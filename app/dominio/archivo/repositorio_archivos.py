@@ -17,7 +17,13 @@ class RepositorioArchivos(ABC):
         pass
 
     @abstractmethod
-    def listar_por_prospecto(self, id_prospecto: int) -> list[Archivo]:
+    def listar_por_prospecto(
+        self,
+        id_prospecto: int,
+        texto_busqueda: str | None,
+        pagina: int,
+        tamano_pagina: int,
+    ) -> tuple[list[Archivo], int]:
         pass
 
     @abstractmethod

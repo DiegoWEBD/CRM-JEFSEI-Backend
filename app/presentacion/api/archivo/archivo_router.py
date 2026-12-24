@@ -1,3 +1,4 @@
+import math
 import os
 from uuid import uuid4
 
@@ -17,6 +18,8 @@ from app.presentacion.api.archivo.deps import (
     get_subir_archivo_use_case,
 )
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
+from app.presentacion.api.dto.deps import get_paginacion_params
+from app.presentacion.api.dto.paginacion_params import PaginacionParams
 
 
 router = APIRouter(prefix='/prospectos/{id_prospecto}/archivos', tags=['Archivos'])
@@ -93,13 +96,22 @@ def subir_archivo(
 @router.get('/', status_code=status.HTTP_200_OK)
 def listar_archivos(
     id_prospecto: int,
+    paginacion: PaginacionParams = Depends(get_paginacion_params),
     usuario: Usuario = Depends(permisos_requeridos('VER_ARCHIVOS_PROPIOS', 'VER_ARCHIVOS_TODOS')),
     use_case: ObtenerArchivosProspectoUseCase = Depends(get_obtener_archivos_prospecto_use_case)
 ):
-    archivos = use_case.ejecutar(usuario=usuario, id_prospecto=id_prospecto)
+    archivos, total = use_case.ejecutar(
+        usuario=usuario,
+        id_prospecto=id_prospecto,
+        texto_busqueda=paginacion.texto_busqueda,
+        pagina=paginacion.pagina,
+        tamano_pagina=paginacion.tamano_pagina,
+    )
+
+    total_paginas = math.ceil(total / paginacion.tamano_pagina) if total > 0 else 1
 
     return {
-        'archivos': [
+        'data': [
             {
                 'id': a.id,
                 'nombre_original': a.nombre_original,
@@ -108,7 +120,11 @@ def listar_archivos(
                 'created_at': a.created_at.isoformat() if a.created_at else None,
             }
             for a in archivos
-        ]
+        ],
+        'total': total,
+        'pagina': paginacion.pagina,
+        'tamano_pagina': paginacion.tamano_pagina,
+        'total_paginas': total_paginas,
     }
 
 
