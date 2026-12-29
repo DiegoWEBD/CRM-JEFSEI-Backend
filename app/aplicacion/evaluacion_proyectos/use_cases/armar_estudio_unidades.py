@@ -2,10 +2,12 @@
 from datetime import datetime, timezone
 from copy import deepcopy
 from dataclasses import dataclass
+from typing import TypedDict
 import zipfile
 import re
 
 from pptx import Presentation
+from pptx.presentation import Presentation as PptxPresentation
 
 from app.aplicacion.authorization.authorization_service import AuthorizationService
 from app.dominio.estudio_comercial.estudio_unidades.estudio_unidades_result.estudio_unidades_result import EstudioUnidadesResult
@@ -130,7 +132,7 @@ def renderizar_plantilla_pptx(ruta_plantilla, ruta_salida, contexto):
     se dejan vacíos para no dejar texto crudo en el documento.
     """
 
-    presentacion = Presentation(ruta_plantilla)
+    presentacion = Presentation(pptx=ruta_plantilla)
     contexto_plano = _contexto_plano(contexto)
 
     for diapositiva in presentacion.slides:
@@ -175,9 +177,12 @@ def _contexto_plano(contexto: dict[str, object]) -> dict[str, object]:
     plano: dict[str, object] = {}
     plano.update(contexto)
 
-    for indice, tipo in enumerate(contexto.get('tipos', []), start=1):
-        for clave, valor in tipo.items():
-            plano[f'fila{indice}_{clave}'] = valor
+    tipos = contexto.get('tipos', [])
+    if isinstance(tipos, list):
+        for indice, tipo in enumerate(tipos, start=1):
+            if isinstance(tipo, dict):
+                for clave, valor in tipo.items():
+                    plano[f'fila{indice}_{clave}'] = valor
 
     total = contexto.get('total', {})
     if isinstance(total, dict):
@@ -619,6 +624,16 @@ for _i in range(0, 4):
 # pero la dejamos sin prefijo (compartida). company_*_cuota/prima_anual sí son por cobertura.
 
 
+class _TotalAcumulado(TypedDict):
+    id_company: int
+    nombre_company: str
+    tipo_cobertura: str
+    etiqueta_cobertura: str
+    prima_anual_uf: float
+    cuota_uf: float
+    cuota_pesos: float
+
+
 class ArmarEstudioUnidadesUseCase:
     """Arma los datos del estudio comercial del seguro de unidades.
 
@@ -880,32 +895,50 @@ class ArmarEstudioUnidadesUseCase:
         valores_cobertura_por_company: dict[int, dict[int, ConceptoCoberturaProductoCompany]] | None = None,
     ) -> EstudioUnidadesResult:
 
+        assert prospecto.id is not None
+        assert prospecto.uf_por_metro_cuadrado is not None
+        assert prospecto.metros_cuadrados is not None
+        assert prospecto.year_construccion is not None
+        assert prospecto.numero_torres is not None
+        assert prospecto.materialidad is not None
+
+        id_prospecto = prospecto.id
+        uf_por_metro_cuadrado = prospecto.uf_por_metro_cuadrado
+        metros_cuadrados = prospecto.metros_cuadrados
+        year_construccion = prospecto.year_construccion
+        numero_torres = prospecto.numero_torres
+        materialidad = prospecto.materialidad
+        direccion = prospecto.direccion or ''
+        comuna = prospecto.comuna or ''
+        numero_pisos = prospecto.numero_pisos or 0
+        cantidad_unidades = prospecto.cantidad_departamentos or 0
+
         valor_reconstruccion = ServicioCalculoReconstruccion.calcular_valor_reconstruccion(
-            prospecto.uf_por_metro_cuadrado, prospecto.metros_cuadrados
+            uf_por_metro_cuadrado, metros_cuadrados
         )
 
         valorizacion = ValorizacionUnidades(
-            uf_por_metro_cuadrado=prospecto.uf_por_metro_cuadrado,
-            metros_cuadrados=prospecto.metros_cuadrados,
+            uf_por_metro_cuadrado=uf_por_metro_cuadrado,
+            metros_cuadrados=metros_cuadrados,
             valor_reconstruccion=valor_reconstruccion,
             monto_asegurado_total_uf=total_monto_escenario,
             monto_asegurado_total_pesos=total_monto_escenario * valor_uf,
             monto_asegurado_sugerido_total=total_sugerido,
         )
 
-        detalle_locales_comerciales = 'Más locales comerciales' if prospecto.tiene_locales_comerciales else 'Sin locales comerciales'
+        detalle_locales_comerciales = 'M?s locales comerciales' if prospecto.tiene_locales_comerciales else 'Sin locales comerciales'
 
         resultado = EstudioUnidadesResult(
-            id_prospecto=prospecto.id,
+            id_prospecto=id_prospecto,
             nombre_condominio=prospecto.nombre_riesgo if prospecto.nombre_riesgo else '',
-            direccion=prospecto.direccion,
-            comuna=prospecto.comuna,
-            year_construccion=prospecto.year_construccion,
-            numero_pisos=prospecto.numero_pisos,
-            numero_torres=prospecto.numero_torres,
-            materialidad=prospecto.materialidad,
-            metros_cuadrados=prospecto.metros_cuadrados,
-            cantidad_unidades=prospecto.cantidad_departamentos,
+            direccion=direccion,
+            comuna=comuna,
+            year_construccion=year_construccion,
+            numero_pisos=numero_pisos,
+            numero_torres=numero_torres,
+            materialidad=materialidad,
+            metros_cuadrados=metros_cuadrados,
+            cantidad_unidades=cantidad_unidades,
             valorizacion=valorizacion,
             tipo_unidades='deptos.' if prospecto.condominio_vertical else 'casas',
             detalle_locales_comerciales=detalle_locales_comerciales
@@ -917,7 +950,7 @@ class ArmarEstudioUnidadesUseCase:
 
         resultado.grupos = self.__armar_grupos(
             activos, total_monto_escenario, cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
-            metros_cuadrados=prospecto.metros_cuadrados,
+            metros_cuadrados=metros_cuadrados,
         )
         resultado.totales = self.__armar_totales(resultado.grupos)
         resultado.tipo_seguro = tipo_seguro
@@ -995,7 +1028,7 @@ class ArmarEstudioUnidadesUseCase:
         Separa por (compañía, tipo_cobertura) para no mezclar incendio e incendio+sismo.
         """
 
-        acumulado: dict[tuple[int, str], dict[str, object]] = {}
+        acumulado: dict[tuple[int, str], _TotalAcumulado] = {}
 
         for grupo in grupos:
             for prima in grupo.primas:
@@ -1067,10 +1100,13 @@ class ArmarEstudioUnidadesUseCase:
             prima_neta_minima=prima_neta_minima,
         )
 
+        valor_cuota_uf = desglose_unidad.valor_cuota_uf if desglose_unidad.valor_cuota_uf is not None else 0.0
+        valor_cuota_pesos = desglose_unidad.valor_cuota_pesos if desglose_unidad.valor_cuota_pesos is not None else 0.0
+
         prima_bruta_unidad = desglose_unidad.prima_bruta
         prima_anual_uf = prima_bruta_unidad * cantidad_unidades
-        cuota_uf = desglose_unidad.valor_cuota_uf * cantidad_unidades
-        cuota_pesos = desglose_unidad.valor_cuota_pesos * cantidad_unidades
+        cuota_uf = valor_cuota_uf * cantidad_unidades
+        cuota_pesos = valor_cuota_pesos * cantidad_unidades
 
         return PrimaCompany(
             id_company=cotizacion.company.id,
@@ -1081,8 +1117,8 @@ class ArmarEstudioUnidadesUseCase:
             cuota_uf=cuota_uf,
             cuota_pesos=cuota_pesos,
             prima_anual_unidad_uf=prima_bruta_unidad,
-            cuota_unidad_uf=desglose_unidad.valor_cuota_uf,
-            cuota_unidad_pesos=desglose_unidad.valor_cuota_pesos,
+            cuota_unidad_uf=valor_cuota_uf,
+            cuota_unidad_pesos=valor_cuota_pesos,
         )
 
     def __factores_por_company(self, cotizaciones: list[Cotizacion]) -> dict[int, list[FactorCuotasCompany]]:
@@ -1210,11 +1246,11 @@ class ArmarEstudioUnidadesUseCase:
 
         # Combinar: base = primer bloque; insertar la slide de tabla (slide 5)
         # de cada bloque adicional después de la tabla del bloque anterior.
-        base = Presentation(str(rutas_temporales[0]))
+        base = Presentation(pptx=str(rutas_temporales[0]))
         indice_insercion = 6  # después de la slide 5 (0-based) del primer bloque
 
         for ruta_tmp in rutas_temporales[1:]:
-            extra = Presentation(str(ruta_tmp))
+            extra = Presentation(pptx=str(ruta_tmp))
             if len(extra.slides) > 5:
                 self.__copiar_slide_en_posicion(extra, 5, base, indice_insercion)
                 indice_insercion += 1
@@ -1230,19 +1266,14 @@ class ArmarEstudioUnidadesUseCase:
         return ruta_final
 
     @staticmethod
-    def __copiar_slide_en_posicion(origen_prs: Presentation, indice_origen: int, destino_prs: Presentation, indice_destino: int) -> None:
+    def __copiar_slide_en_posicion(origen_prs: PptxPresentation, indice_origen: int, destino_prs: PptxPresentation, indice_destino: int) -> None:
         """Copia una diapositiva de una presentación a otra en la posición indicada."""
 
         origen = origen_prs.slides[indice_origen]
         layout = destino_prs.slide_layouts[0]
         # Intentar usar un layout compatible; fallback al primero.
-        try:
-            layout = destino_prs.slide_layouts[origen.slide_layout.slide_layouts.index(origen.slide_layout)]
-        except Exception:
-            try:
-                layout = destino_prs.slide_layouts[1]
-            except Exception:
-                layout = destino_prs.slide_layouts[0]
+        if len(destino_prs.slide_layouts) > 1:
+            layout = destino_prs.slide_layouts[1]
 
         nueva = destino_prs.slides.add_slide(layout)
 
@@ -1256,7 +1287,7 @@ class ArmarEstudioUnidadesUseCase:
             if 'notesSlide' in rel.reltype:
                 continue
             try:
-                nueva.part.rels.add_relationship(rel.reltype, rel._target, rel.rId)
+                nueva.part.rels.add_relationship(rel.reltype, rel._target, rel.rId)  # type: ignore[attr-defined]
             except Exception:
                 pass
 
