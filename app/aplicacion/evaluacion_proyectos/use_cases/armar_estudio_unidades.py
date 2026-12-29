@@ -897,7 +897,7 @@ class ArmarEstudioUnidadesUseCase:
 
         resultado = EstudioUnidadesResult(
             id_prospecto=prospecto.id,
-            nombre_condominio=prospecto.nombre_riesgo.upper() if prospecto.nombre_riesgo else '',
+            nombre_condominio=prospecto.nombre_riesgo if prospecto.nombre_riesgo else '',
             direccion=prospecto.direccion,
             comuna=prospecto.comuna,
             year_construccion=prospecto.year_construccion,
@@ -907,7 +907,7 @@ class ArmarEstudioUnidadesUseCase:
             metros_cuadrados=prospecto.metros_cuadrados,
             cantidad_unidades=prospecto.cantidad_departamentos,
             valorizacion=valorizacion,
-            tipo_unidades='departamentos' if prospecto.condominio_vertical else 'casas',
+            tipo_unidades='deptos.' if prospecto.condominio_vertical else 'casas',
             detalle_locales_comerciales=detalle_locales_comerciales
         )
         resultado.cantidad_subterraneos = prospecto.cantidad_subterraneos
