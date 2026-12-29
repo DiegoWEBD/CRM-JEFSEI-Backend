@@ -1,6 +1,7 @@
 from app.dominio.estudio_comercial.estudio_unidades.grupo_unidades.grupo_unidades import GrupoUnidades
 from app.dominio.estudio_comercial.estudio_unidades.total_company.total_company import TotalCompany
 from app.dominio.estudio_comercial.estudio_unidades.valorizacion_unidades.valorizacion_unidades import ValorizacionUnidades
+from app.dominio.concepto_cobertura.concepto_cobertura import ConceptoCobertura, ConceptoCoberturaProductoCompany
 
 
 class EstudioUnidadesResult:
@@ -40,3 +41,7 @@ class EstudioUnidadesResult:
         self.totales: list[TotalCompany] = []
         self.cantidad_unidades_descartadas = 0
         self.tipo_seguro: str = 'colectiva'
+        # Matriz de coberturas/deducibles por compañía para la plantilla.
+        self.conceptos_cobertura: list[ConceptoCobertura] = []
+        # {id_company: {id_concepto: ConceptoCoberturaProductoCompany}}
+        self.valores_cobertura_por_company: dict[int, dict[int, ConceptoCoberturaProductoCompany]] = {}

@@ -63,6 +63,10 @@ def _use_case(solicitudes=None, cotizacion=None, pertenece=False, unidades=None)
     calcular_desglose = MagicMock()
     calcular_desglose.ejecutar.return_value = (None, None)
 
+    repositorio_conceptos = MagicMock()
+    repositorio_conceptos.obtener_conceptos.return_value = []
+    repositorio_conceptos.obtener_por_producto_company.return_value = []
+
     with patch(f'{MODULO}.Presentation'):
         uc = ArmarEstudioUnidadesUseCase(
             authorization_service=authorization_service,
@@ -73,6 +77,7 @@ def _use_case(solicitudes=None, cotizacion=None, pertenece=False, unidades=None)
             repositorio_solicitudes_cotizacion=repositorio_solicitudes,
             repositorio_unidades=repositorio_unidades,
             calcular_desglose_reconstruccion=calcular_desglose,
+            repositorio_conceptos=repositorio_conceptos,
         )
 
     return uc, repositorio_cotizaciones, calcular_desglose
@@ -782,3 +787,66 @@ class TestGenerarDocumentoEstudioUnidades:
 
 
 
+
+
+
+from app.dominio.concepto_cobertura.concepto_cobertura import ConceptoCobertura, ConceptoCoberturaProductoCompany
+
+
+@pytest.mark.unit
+class TestConceptosCoberturaEnEstudioUnidades:
+
+    def test_bloques_incluyen_coberturas_y_deducibles_filtrados(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo="unidades")],
+            cotizacion=_cotizacion(id_cotizacion=10, id_company=1, nombre="Company Uno"),
+            pertenece=True,
+            unidades=[_unidad(1, "D-1")],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion(1, "D-1", monto=1000.0, sugerido=1000.0)],
+            1000.0,
+        )
+        uc.repositorio_conceptos.obtener_conceptos.return_value = [
+            ConceptoCobertura(id=1, nombre="Incendio", orden=1),
+            ConceptoCobertura(id=2, nombre="Sismo", orden=2),
+            ConceptoCobertura(id=3, nombre="Asistencia hogar", orden=3),
+        ]
+        uc.repositorio_conceptos.obtener_por_producto_company.return_value = [
+            ConceptoCoberturaProductoCompany(id_producto=1, id_company_seguro=1, id_concepto=1, valor="Monto asegurado completo", deducible=None),
+            ConceptoCoberturaProductoCompany(id_producto=1, id_company_seguro=1, id_concepto=2, valor="Monto asegurado completo", deducible="1% del monto, min. UF 25"),
+            ConceptoCoberturaProductoCompany(id_producto=1, id_company_seguro=1, id_concepto=3, valor="2 por evento", deducible=None),
+        ]
+
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
+        bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(resultado, cantidad_cuotas=12)
+
+        assert bloques
+        bloque = bloques[0]
+        assert len(bloque["conceptos_table"]) == 3
+        assert bloque["conceptos_table"][0]["concepto_nombre"] == "Incendio"
+        assert bloque["conceptos_table"][0]["company_1_valor"] == "Monto asegurado completo"
+        assert len(bloque["deducibles_table"]) == 1
+        assert bloque["deducibles_table"][0]["concepto_nombre"] == "Sismo"
+        assert bloque["deducibles_table"][0]["company_1_deducible"] == "1% del monto, min. UF 25"
+
+    def test_celdas_sin_valor_muestran_guion(self):
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo="unidades")],
+            cotizacion=_cotizacion(id_cotizacion=10, id_company=1, nombre="Company Uno"),
+            pertenece=True,
+            unidades=[_unidad(1, "D-1")],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [_reconstruccion(1, "D-1", monto=1000.0, sugerido=1000.0)],
+            1000.0,
+        )
+        uc.repositorio_conceptos.obtener_conceptos.return_value = [
+            ConceptoCobertura(id=1, nombre="Incendio", orden=1),
+        ]
+        uc.repositorio_conceptos.obtener_por_producto_company.return_value = []
+
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(escenarios[0].resultado, cantidad_cuotas=12)
+        assert bloques[0]["conceptos_table"][0]["company_1_valor"] == "\u2014"

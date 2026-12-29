@@ -17,6 +17,8 @@ from app.aplicacion.proceso_comercial.use_cases.calcular_desglose_reconstruccion
     CalcularDesgloseReconstruccionUnidadesUseCase,
 )
 from app.dominio.company_seguros.repositorio_company_seguros import RepositorioCompanySeguros
+from app.dominio.concepto_cobertura.concepto_cobertura import ConceptoCobertura, ConceptoCoberturaProductoCompany
+from app.dominio.concepto_cobertura.repositorio_concepto_cobertura import RepositorioConceptoCobertura
 from app.dominio.cotizacion.cotizacion import Cotizacion
 from app.dominio.cotizacion.opcion_cobertura import OpcionCobertura
 from app.dominio.cotizacion.repositorio_cotizaciones import RepositorioCotizaciones
@@ -131,6 +133,7 @@ def renderizar_plantilla_pptx(ruta_plantilla, ruta_salida, contexto):
 
     for diapositiva in presentacion.slides:
         tablas = list(_tablas_de_tipos(diapositiva))
+        tablas_conceptos = list(_tablas_de_conceptos(diapositiva))
 
         for forma in diapositiva.shapes:
             for parrafo in _parrafos_de(forma):
@@ -152,6 +155,11 @@ def renderizar_plantilla_pptx(ruta_plantilla, ruta_salida, contexto):
                 plantilla_total,
                 contexto.get('total', {}),
             )
+
+        for tabla, plantilla_fila in tablas_conceptos:
+            companies = contexto.get('companies_table', [])
+            filas = contexto.get('deducibles_table', []) if 'deducible' in ' '.join(plantilla_fila) else contexto.get('conceptos_table', [])
+            completar_tabla_conceptos(tabla, plantilla_fila, filas, companies)
 
     if len(contexto.get('companies_table', [])) <= 1 and len(presentacion.slides) >= 10:
         _eliminar_diapositiva(presentacion, 9)
@@ -256,17 +264,15 @@ def _es_tabla_companias(textos_fila: list[str]) -> bool:
     return any('company_' in texto for texto in textos_fila)
 
 
-def _ajustar_columnas_companias(tabla, cantidad_companies: int) -> None:
-    """Ajusta la tabla para tener N parejas de columnas de compañía.
+def _ajustar_columnas_companias(tabla, cantidad_companies: int, columnas_por_company: int = 2, columnas_fijas: int = 2) -> None:
+    """Ajusta la tabla para tener N bloques de columnas por compañía.
 
-    La plantilla tiene 2 columnas fijas (Tipo, Deptos.) y parejas plantilla
-    (anual, cuota). Se clonan o eliminan parejas para llegar a N, y se
+    La plantilla tiene `columnas_fijas` y bloques plantilla de
+    `columnas_por_company`. Se clonan o eliminan bloques para llegar a N, y se
     redistribuyen anchos para mantener el ancho total de la tabla.
     """
 
-    columnas_fijas = 2
-    columnas_por_company = 2
-    cantidad_actual = (len(tabla.columns) - columnas_fijas) // columnas_por_company
+    cantidad_actual = max((len(tabla.columns) - columnas_fijas) // columnas_por_company, 0)
     cantidad_objetivo = max(cantidad_companies, 1)
 
     tbl = tabla._tbl
@@ -274,7 +280,11 @@ def _ajustar_columnas_companias(tabla, cantidad_companies: int) -> None:
     grid_cols = list(grid.gridCol_lst)
 
     ancho_total = sum(int(c.w) for c in grid_cols)
-    ancho_fijas = sum(int(grid_cols[i].w) for i in range(columnas_fijas))
+    ancho_fijas = sum(int(grid_cols[i].w) for i in range(min(columnas_fijas, len(grid_cols))))
+
+    # Si no hay columnas de compañía en la plantilla, no podemos clonar.
+    if cantidad_actual == 0:
+        return
 
     while cantidad_actual < cantidad_objetivo:
         for offset in range(columnas_por_company):
@@ -313,38 +323,42 @@ def _ajustar_columnas_companias(tabla, cantidad_companies: int) -> None:
         resto = ancho_disponible - ancho_base * cantidad_cols_company
         for i in range(cantidad_cols_company):
             idx = columnas_fijas + i
-            grid_cols[idx].w = ancho_base + (1 if i < resto else 0)
+            if idx < len(grid_cols):
+                grid_cols[idx].w = ancho_base + (1 if i < resto else 0)
 
 
-def _expandir_fila_companias(textos_plantilla: list[str], cantidad_companies: int) -> list[str]:
-    """Expande una fila plantilla (con 1 pareja de compañía) a N parejas."""
+def _expandir_fila_companias(textos_plantilla: list[str], cantidad_companies: int, columnas_por_company: int = 2, columnas_fijas: int = 2) -> list[str]:
+    """Expande una fila plantilla (con 1 bloque de compañía) a N bloques."""
 
-    columnas_fijas = 2
-    columnas_por_company = 2
     fijas = textos_plantilla[:columnas_fijas]
-    plantilla_par = textos_plantilla[columnas_fijas:columnas_fijas + columnas_por_company]
+    plantilla_bloque = textos_plantilla[columnas_fijas:columnas_fijas + columnas_por_company]
 
     resultado = list(fijas)
     for indice in range(1, cantidad_companies + 1):
-        for texto in plantilla_par:
+        for texto in plantilla_bloque:
             reemplazado = re.sub(r'company_1_', f'company_{indice}_', texto)
             resultado.append(reemplazado)
 
     return resultado
 
 
-def _rellenar_encabezado_companias(tabla, companies: list[dict[str, object]]) -> None:
+def _rellenar_encabezado_companias(tabla, companies: list[dict[str, object]], columnas_por_company: int = 2, columnas_fijas: int = 2) -> None:
     """Rellena la fila de encabezado con los nombres de las compañías."""
 
     fila_header = tabla.rows[0]
     for j, company in enumerate(companies, start=1):
-        col_anual = 2 + (j - 1) * 2
-        col_cuota = col_anual + 1
         nombre = str(company.get('nombre', ''))
-        if col_anual < len(tabla.columns):
-            _escribir_celda(fila_header.cells[col_anual], f'{nombre} anual')
-        if col_cuota < len(tabla.columns):
-            _escribir_celda(fila_header.cells[col_cuota], f'{nombre} cuota')
+        col_base = columnas_fijas + (j - 1) * columnas_por_company
+        if columnas_por_company == 2:
+            if col_base < len(tabla.columns):
+                _escribir_celda(fila_header.cells[col_base], f'{nombre} anual')
+            if col_base + 1 < len(tabla.columns):
+                _escribir_celda(fila_header.cells[col_base + 1], f'{nombre} cuota')
+        else:
+            for offset in range(columnas_por_company):
+                col = col_base + offset
+                if col < len(tabla.columns):
+                    _escribir_celda(fila_header.cells[col], nombre)
 
 
 def _eliminar_diapositiva(presentacion, indice: int) -> None:
@@ -481,6 +495,89 @@ def _tablas_de_tipos(diapositiva):
         yield tabla, plantilla_tipo, plantilla_total
 
 
+def _es_tabla_conceptos(textos_fila: list[str]) -> bool:
+    return any(('company_1_valor' in t or 'company_1_deducible' in t) for t in textos_fila)
+
+
+def _tablas_de_conceptos(diapositiva):
+    """Tablas de coberturas/deducibles con columnas dinámicas por compañía."""
+
+    for forma in diapositiva.shapes:
+        if not forma.has_table:
+            continue
+
+        tabla = forma.table
+        if len(tabla.rows) < 2:
+            continue
+
+        plantilla = _texto_de_fila(tabla.rows[1], tabla)
+        if not _es_tabla_conceptos(plantilla):
+            continue
+        if any(PATRON_FILA_MARCADOR.search(t) for t in plantilla):
+            continue
+
+        yield tabla, plantilla
+
+
+def _reconstruir_fila_concepto(textos: list[str], datos: dict[str, object]) -> list[str]:
+    resultado = []
+    for texto in textos:
+        def reemplazar(match):
+            nombre = match.group(1).strip()
+            return str(datos.get(nombre, ''))
+
+        resultado.append(PATRON_MARCADOR_PPTX.sub(reemplazar, texto))
+    return resultado
+
+
+def completar_tabla_conceptos(
+    tabla,
+    plantilla_fila: list[str],
+    filas: list[dict[str, object]],
+    companies: list[dict[str, object]],
+) -> None:
+    """Deja la tabla de conceptos con una fila por concepto y N columnas por compañía."""
+
+    columnas_fijas = 1
+    columnas_por_company = 1
+    n = max(len(companies), 1)
+
+    _ajustar_columnas_companias(
+        tabla,
+        n,
+        columnas_por_company=columnas_por_company,
+        columnas_fijas=columnas_fijas,
+    )
+    plantilla_expandida = _expandir_fila_companias(
+        plantilla_fila,
+        n,
+        columnas_por_company=columnas_por_company,
+        columnas_fijas=columnas_fijas,
+    )
+    _rellenar_encabezado_companias(
+        tabla,
+        companies,
+        columnas_por_company=columnas_por_company,
+        columnas_fijas=columnas_fijas,
+    )
+
+    filas_necesarias = len(filas)
+    filas_actuales = list(tabla.rows)
+    while len(filas_actuales) > filas_necesarias + 1:
+        _eliminar_fila(tabla, 1)
+        filas_actuales = list(tabla.rows)
+    while len(filas_actuales) < filas_necesarias + 1:
+        _clonar_fila(tabla, 1, len(filas_actuales))
+        filas_actuales = list(tabla.rows)
+
+    for posicion in range(1, len(tabla.rows)):
+        datos = filas[posicion - 1] if posicion - 1 < len(filas) else {}
+        textos = _reconstruir_fila_concepto(plantilla_expandida, datos)
+        for columna, texto in enumerate(textos):
+            if columna < len(tabla.columns):
+                _escribir_celda(_celdas_de_fila(tabla.rows[posicion])[columna], texto)
+
+
 
 
 
@@ -610,6 +707,7 @@ class ArmarEstudioUnidadesUseCase:
         repositorio_solicitudes_cotizacion: RepositorioSolicitudesCotizacion,
         repositorio_unidades: RepositorioUnidadesAlicuotas,
         calcular_desglose_reconstruccion: CalcularDesgloseReconstruccionUnidadesUseCase,
+        repositorio_conceptos: RepositorioConceptoCobertura,
     ) -> None:
         self.authorization_service = authorization_service
         self.repositorio_prospectos = repositorio_prospectos
@@ -619,6 +717,7 @@ class ArmarEstudioUnidadesUseCase:
         self.repositorio_solicitudes_cotizacion = repositorio_solicitudes_cotizacion
         self.repositorio_unidades = repositorio_unidades
         self.calcular_desglose_reconstruccion = calcular_desglose_reconstruccion
+        self.repositorio_conceptos = repositorio_conceptos
 
     def ejecutar(
         self,
@@ -715,6 +814,10 @@ class ArmarEstudioUnidadesUseCase:
 
         id_solicitud = self.__id_solicitud_unidades(id_proceso_comercial)
         cotizaciones = self.__buscar_cotizaciones(ids_cotizacion, id_solicitud)
+        conceptos_cobertura, valores_cobertura_por_company = self.__cargar_conceptos_cobertura(
+            cotizaciones=cotizaciones,
+            id_producto=proceso.producto.id,
+        )
 
         escenarios: list[EscenarioEstudioUnidades] = []
 
@@ -727,6 +830,7 @@ class ArmarEstudioUnidadesUseCase:
                 resultado=self.__armar_resultado(
                     prospecto, unidades_escenario, total_sugerido, total_sugerido,
                     cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
+                    conceptos_cobertura, valores_cobertura_por_company,
                 ),
                 total_monto=total_sugerido,
             ))
@@ -740,6 +844,7 @@ class ArmarEstudioUnidadesUseCase:
                 resultado=self.__armar_resultado(
                     prospecto, unidades_escenario, total_asegurado, total_sugerido,
                     cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
+                    conceptos_cobertura, valores_cobertura_por_company,
                 ),
                 total_monto=total_asegurado,
             ))
@@ -753,6 +858,7 @@ class ArmarEstudioUnidadesUseCase:
                 resultado=self.__armar_resultado(
                     prospecto, unidades_escenario, float(monto), total_sugerido,
                     cotizaciones, cantidad_cuotas, valor_uf, tipo_seguro,
+                    conceptos_cobertura, valores_cobertura_por_company,
                 ),
                 total_monto=float(monto),
             ))
@@ -789,6 +895,29 @@ class ArmarEstudioUnidadesUseCase:
 
         return cotizaciones
 
+    def __cargar_conceptos_cobertura(
+        self,
+        cotizaciones: list[Cotizacion],
+        id_producto: int | None,
+    ) -> tuple[list[ConceptoCobertura], dict[int, dict[int, ConceptoCoberturaProductoCompany]]]:
+        """Carga el catálogo de conceptos y los valores por compañía del estudio."""
+
+        conceptos = self.repositorio_conceptos.obtener_conceptos()
+
+        if id_producto is None:
+            return conceptos, {}
+
+        valores_por_company: dict[int, dict[int, ConceptoCoberturaProductoCompany]] = {}
+
+        for cotizacion in cotizaciones:
+            id_company = cotizacion.company.id
+            if id_company in valores_por_company:
+                continue
+            valores = self.repositorio_conceptos.obtener_por_producto_company(id_company, id_producto)
+            valores_por_company[id_company] = {v.id_concepto: v for v in valores}
+
+        return conceptos, valores_por_company
+
     def __armar_resultado(
         self,
         prospecto,
@@ -799,6 +928,8 @@ class ArmarEstudioUnidadesUseCase:
         cantidad_cuotas: int,
         valor_uf: float,
         tipo_seguro: str,
+        conceptos_cobertura: list[ConceptoCobertura] | None = None,
+        valores_cobertura_por_company: dict[int, dict[int, ConceptoCoberturaProductoCompany]] | None = None,
     ) -> EstudioUnidadesResult:
 
         valor_reconstruccion = ServicioCalculoReconstruccion.calcular_valor_reconstruccion(
@@ -838,6 +969,8 @@ class ArmarEstudioUnidadesUseCase:
         )
         resultado.totales = self.__armar_totales(resultado.grupos)
         resultado.tipo_seguro = tipo_seguro
+        resultado.conceptos_cobertura = conceptos_cobertura or []
+        resultado.valores_cobertura_por_company = valores_cobertura_por_company or {}
 
         return resultado
 
@@ -1298,6 +1431,27 @@ class ArmarEstudioUnidadesUseCase:
                 total[f'company_{j}_prima_anual'] = convertir_numero_a_formato_chileno(company.prima_anual_uf)
                 total[f'company_{j}_cuota'] = f'${convertir_numero_a_formato_chileno(company.cuota_pesos, decimales=0)}'
 
+            conceptos_table: list[dict[str, object]] = []
+            deducibles_table: list[dict[str, object]] = []
+            for concepto in resultado.conceptos_cobertura:
+                fila_concepto: dict[str, object] = {'concepto_nombre': concepto.nombre}
+                fila_deducible: dict[str, object] = {'concepto_nombre': concepto.nombre}
+                tiene_deducible = False
+
+                for j, company in enumerate(companies_top2, start=1):
+                    valores_company = resultado.valores_cobertura_por_company.get(company.id_company, {})
+                    valor = valores_company.get(concepto.id)
+                    valor_texto = valor.valor if valor and valor.valor else '—'
+                    deducible_texto = valor.deducible if valor and valor.deducible else None
+                    fila_concepto[f'company_{j}_valor'] = valor_texto
+                    fila_deducible[f'company_{j}_deducible'] = deducible_texto or '—'
+                    if deducible_texto:
+                        tiene_deducible = True
+
+                conceptos_table.append(fila_concepto)
+                if tiene_deducible:
+                    deducibles_table.append(fila_deducible)
+
             titulo_tabla = f'{etiqueta} - COSTO POR TIPO DE UNIDAD' if etiqueta else 'COSTO POR TIPO DE UNIDAD'
             bloques.append({
                 'etiqueta_cobertura': etiqueta,
@@ -1312,6 +1466,8 @@ class ArmarEstudioUnidadesUseCase:
                 'tipos': tipos,
                 'total': total,
                 'companies_table': [{'nombre': c.nombre_company} for c in companies_top2],
+                'conceptos_table': conceptos_table,
+                'deducibles_table': deducibles_table,
             })
 
         return bloques
@@ -1369,6 +1525,8 @@ class ArmarEstudioUnidadesUseCase:
             'tipos': [],
             'total': {'cantidad_unidades': str(sum(g.cantidad_unidades for g in resultado.grupos))},
             'companies_table': [],
+            'conceptos_table': [],
+            'deducibles_table': [],
             **valores_tipo,
         }
 
