@@ -976,7 +976,7 @@ class ArmarEstudioUnidadesUseCase:
                         self.__prima_company(
                             cotizacion=cotizacion,
                             opcion=opcion,
-                            monto_asegurado=monto_total_uf,
+                            item_grupo=items[0],
                             cantidad_unidades=cantidad_unidades,
                             cantidad_cuotas=cantidad_cuotas,
                             valor_uf=valor_uf,
@@ -1042,7 +1042,7 @@ class ArmarEstudioUnidadesUseCase:
         self,
         cotizacion: Cotizacion,
         opcion: OpcionCobertura,
-        monto_asegurado: float,
+        item_grupo: DesgloseReconstruccionUnidad,
         cantidad_unidades: int,
         cantidad_cuotas: int,
         valor_uf: float,
@@ -1051,34 +1051,26 @@ class ArmarEstudioUnidadesUseCase:
     ) -> PrimaCompany:
         """Prima y cuotas de un grupo de unidades para una opción de cobertura.
 
-        El monto del grupo es el monto asegurado de una unidad por la cantidad
-        de unidades; con la prima bruta del grupo se calcula su cuota, y el
-        prorrateo por propietario es el mismo valor dividido por la cantidad de
-        unidades del grupo.
+        Usa el mismo cálculo por unidad que el desglose Excel
+        (`calcular_desglose_unidad_pago`), que prorratea las asistencias por el
+        peso de la unidad en el total activo. El grupo es homogéneo (mismo monto
+        asegurado/prorrateo), por lo que se calcula una unidad representativa y se
+        escala por la cantidad de unidades del grupo.
         """
 
-        totales = CalculadoraDesgloseUnidades.calcular_totales(
-            cotizacion, opcion, monto_base=monto_asegurado
+        desglose_unidad = CalculadoraDesgloseUnidades.calcular_desglose_unidad_pago(
+            opcion=opcion,
+            item=item_grupo,
+            cantidad_cuotas=cantidad_cuotas,
+            factores_cuotas=factores_cuotas,
+            valor_uf=valor_uf,
+            prima_neta_minima=prima_neta_minima,
         )
 
-        # Prima por unidad. Si el seguro es individual, la prima neta de cada
-        # unidad no puede bajar de la minima: el excedente se suma a la prima
-        # afecta y se recalculan IVA y prima bruta.
-        if prima_neta_minima is None:
-            prima_bruta_unidad = totales.prima_bruta / cantidad_unidades
-            prima_anual_uf = totales.prima_bruta
-        else:
-            _, _, _, _, prima_bruta_unidad = CalculadoraDesgloseUnidades.aplicar_prima_neta_minima(
-                totales.prima_afecta / cantidad_unidades,
-                totales.prima_excenta / cantidad_unidades,
-                prima_neta_minima,
-            )
-            prima_anual_uf = prima_bruta_unidad * cantidad_unidades
-
-        cuota_uf = ServicioCalculoValorCuota.calcular_valor_cuota(
-            prima_anual_uf, cantidad_cuotas, factores_cuotas
-        )
-        cuota_pesos = ServicioCalculoValorCuota.calcular_valor_cuota_pesos(cuota_uf, valor_uf)
+        prima_bruta_unidad = desglose_unidad.prima_bruta
+        prima_anual_uf = prima_bruta_unidad * cantidad_unidades
+        cuota_uf = desglose_unidad.valor_cuota_uf * cantidad_unidades
+        cuota_pesos = desglose_unidad.valor_cuota_pesos * cantidad_unidades
 
         return PrimaCompany(
             id_company=cotizacion.company.id,
@@ -1089,8 +1081,8 @@ class ArmarEstudioUnidadesUseCase:
             cuota_uf=cuota_uf,
             cuota_pesos=cuota_pesos,
             prima_anual_unidad_uf=prima_bruta_unidad,
-            cuota_unidad_uf=cuota_uf / cantidad_unidades,
-            cuota_unidad_pesos=cuota_pesos / cantidad_unidades,
+            cuota_unidad_uf=desglose_unidad.valor_cuota_uf,
+            cuota_unidad_pesos=desglose_unidad.valor_cuota_pesos,
         )
 
     def __factores_por_company(self, cotizaciones: list[Cotizacion]) -> dict[int, list[FactorCuotasCompany]]:

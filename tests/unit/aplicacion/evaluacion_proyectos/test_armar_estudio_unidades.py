@@ -853,3 +853,53 @@ class TestConceptosCoberturaEnEstudioUnidades:
         escenarios = uc.ejecutar(**EJECUTAR_ARGS)
         bloques = uc._ArmarEstudioUnidadesUseCase__bloques_cobertura(escenarios[0].resultado, cantidad_cuotas=12)
         assert bloques[0]["conceptos_table"][0]["company_1_valor"] == "\u2014"
+
+
+@pytest.mark.unit
+class TestPrimaUsaMismoCalculoQueExcel:
+
+    def test_prima_grupo_prorratea_asistencias_igual_que_excel(self):
+        # Asistencias > 0: el bug original era que el PPT no las prorrateaba por unidad.
+        from app.dominio.estudio_comercial.desglose_unidades.calculadora_desglose_unidades import CalculadoraDesgloseUnidades
+        from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.calculadora_desglose_reconstruccion import CalculadoraDesgloseReconstruccion
+
+        opcion = _opcion(tipo_cobertura='incendio', tasa_afecta=1.5, tasa_excenta=0.0, asistencia_afecta=10.0)
+        uc, _, _ = _use_case(
+            solicitudes=[MagicMock(id=1, tipo='unidades')],
+            cotizacion=_cotizacion(id_cotizacion=10, id_company=1, nombre='SURA', opciones=[opcion]),
+            pertenece=True,
+            unidades=[_unidad(1, 'D-1'), _unidad(2, 'D-2'), _unidad(3, 'D-3')],
+        )
+        uc.calcular_desglose_reconstruccion.ejecutar.return_value = (
+            [
+                _reconstruccion(1, 'D-1', prorrateo=0.5, monto=1000.0, sugerido=1000.0),
+                _reconstruccion(2, 'D-2', prorrateo=0.3, monto=1000.0, sugerido=1000.0),
+                _reconstruccion(3, 'D-3', prorrateo=0.2, monto=2000.0, sugerido=2000.0),
+            ],
+            4000.0,
+        )
+
+        escenarios = uc.ejecutar(**EJECUTAR_ARGS)
+        resultado = escenarios[0].resultado
+
+        # Referencia: mismo metodo por unidad que usa el Excel (mismo escenario).
+        base = [
+            _reconstruccion(1, 'D-1', prorrateo=0.5, monto=1000.0, sugerido=1000.0),
+            _reconstruccion(2, 'D-2', prorrateo=0.3, monto=1000.0, sugerido=1000.0),
+            _reconstruccion(3, 'D-3', prorrateo=0.2, monto=2000.0, sugerido=2000.0),
+        ]
+        unidades_escenario = CalculadoraDesgloseReconstruccion.unidades_escenario_por_prorrateo_sugerido(base, 4000.0, 4000.0)
+        esperada_total = 0.0
+        for item in unidades_escenario:
+            d = CalculadoraDesgloseUnidades.calcular_desglose_unidad_pago(
+                opcion=opcion,
+                item=item,
+                cantidad_cuotas=12,
+                factores_cuotas=[],
+                valor_uf=39000.0,
+                prima_neta_minima=None,
+            )
+            esperada_total += d.prima_bruta
+
+        total_ppt = sum(t.prima_anual_uf for t in resultado.totales if t.tipo_cobertura == 'incendio')
+        assert total_ppt == pytest.approx(esperada_total)
