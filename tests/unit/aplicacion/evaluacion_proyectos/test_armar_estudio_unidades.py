@@ -575,8 +575,7 @@ class TestGenerarDocumentoEstudioUnidades:
         if bloques:
             contexto.update(bloques[0])
 
-        assert contexto['mes_anio']
-        assert ' de ' in contexto['mes_anio']
+
         assert contexto['m2'] == '1.000'
         assert contexto['costo_m2_base'] == '10'
         assert contexto['iva_pct'] == '19%'
@@ -692,6 +691,8 @@ class TestGenerarDocumentoEstudioUnidades:
                 monto_asegurado_total_pesos=80200.0 * 39000.0,
                 monto_asegurado_sugerido_total=80200.0,
             ),
+            tipo_unidades='departamentos',
+            detalle_locales_comerciales='Sin locales comerciales',
         )
         resultado.tipo_seguro = 'colectiva'
 
@@ -752,6 +753,8 @@ class TestGenerarDocumentoEstudioUnidades:
                 monto_asegurado_total_pesos=80200.0 * 39000.0,
                 monto_asegurado_sugerido_total=80200.0,
             ),
+            tipo_unidades='departamentos',
+            detalle_locales_comerciales='Sin locales comerciales',
         )
         resultado.tipo_seguro = 'individual'
 

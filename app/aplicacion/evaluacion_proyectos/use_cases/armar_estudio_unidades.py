@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 from datetime import datetime, timezone
 from copy import deepcopy
 from dataclasses import dataclass
@@ -29,7 +29,9 @@ from app.dominio.exceptions.recurso_no_encontrado import RecursoNoEncontradoExce
 from app.dominio.exceptions.usuario_no_autorizado import UsuarioNoAutorizadoException
 from app.dominio.factor_cuotas_company.factor_cuotas_company import FactorCuotasCompany
 from app.dominio.proceso_comercial.repositorio_procesos_comerciales import RepositorioProcesosComerciales
+from app.dominio.prospecto.prospecto_condominio.prospecto_condominio import ProspectoCondominio
 from app.dominio.prospecto.prospecto_condominio.servicio_calculo_reconstruccion import ServicioCalculoReconstruccion
+from app.dominio.prospecto.repositorio_prospectos import RepositorioProspectos
 from app.dominio.solicitud_cotizacion.repositorio_solicitudes_cotizacion import RepositorioSolicitudesCotizacion
 from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.calculadora_desglose_reconstruccion import CalculadoraDesgloseReconstruccion
 from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.desglose_reconstruccion_unidad import DesgloseReconstruccionUnidad
@@ -579,8 +581,6 @@ def completar_tabla_conceptos(
 
 
 
-
-
 @dataclass
 class EscenarioEstudioUnidades:
     """Resultado del estudio para un escenario de monto (un PPT por escenario)."""
@@ -590,73 +590,9 @@ class EscenarioEstudioUnidades:
     total_monto: float
 
 
-def _clonar_slide_en_posicion(presentacion: Presentation, indice_origen: int, indice_destino: int):
-    """Clona una diapositiva y la inserta en `indice_destino`."""
-
-    origen = presentacion.slides[indice_origen]
-    layout = origen.slide_layout
-    nueva = presentacion.slides.add_slide(layout)
-
-    for shape in list(nueva.shapes):
-        nueva.shapes._spTree.remove(shape._element)
-
-    for shape in origen.shapes:
-        nueva.shapes._spTree.append(deepcopy(shape._element))
-
-    for rel in origen.part.rels.values():
-        if 'notesSlide' in rel.reltype:
-            continue
-        try:
-            nueva.part.rels.add_relationship(rel.reltype, rel._target, rel.rId)
-        except Exception:
-            # Si la relación ya existe o no es clonable, se omite.
-            pass
-
-    # Copiar fondo si existe.
-    try:
-        origen_cSld = origen.element.cSld
-        nueva_cSld = nueva.element.cSld
-        bg = origen_cSld.find('.//{http://schemas.openxmlformats.org/presentationml/2006/main}bg')
-        if bg is not None:
-            existente = nueva_cSld.find('.//{http://schemas.openxmlformats.org/presentationml/2006/main}bg')
-            if existente is not None:
-                nueva_cSld.remove(existente)
-            nueva_cSld.insert(0, deepcopy(bg))
-    except Exception:
-        pass
-
-    # Mover la diapositiva recién agregada (al final) a la posición deseada.
-    sld_id_lst = presentacion.slides._sldIdLst
-    sld_ids = list(sld_id_lst)
-    elemento = sld_ids[-1]
-    sld_id_lst.remove(elemento)
-    # Ajustar índice si se insertó antes de la posición original.
-    destino = min(indice_destino, len(sld_id_lst))
-    sld_id_lst.insert(destino, elemento)
-    return presentacion.slides[destino]
-
-
-def _prefijar_marcadores_slide(slide, prefijo: str, claves: list[str]) -> None:
-    """Renombra marcadores {{ clave }} a {{ prefijo_clave }} en una diapositiva."""
-
-    for forma in slide.shapes:
-        for parrafo in _parrafos_de(forma):
-            runs = parrafo.runs
-            if not runs:
-                continue
-            texto = ''.join(run.text for run in runs)
-            nuevo = texto
-            for clave in claves:
-                nuevo = nuevo.replace('{{ ' + clave + ' }}', '{{ ' + prefijo + clave + ' }}')
-                nuevo = nuevo.replace('{{' + clave + '}}', '{{ ' + prefijo + clave + ' }}')
-            if nuevo != texto:
-                runs[0].text = nuevo
-                for run in runs[1:]:
-                    run.text = ''
-
 
 COBERTURAS_RESUMEN = (
-    ('incendio', 'Sólo incendio'),
+    ('incendio', 'Incendio'),
     ('incendio_sismo', 'Incendio + Sismo'),
     ('general', ''),
 )
@@ -700,7 +636,7 @@ class ArmarEstudioUnidadesUseCase:
     def __init__(
         self,
         authorization_service: AuthorizationService,
-        repositorio_prospectos,
+        repositorio_prospectos: RepositorioProspectos,
         repositorio_company_seguros: RepositorioCompanySeguros,
         repositorio_cotizaciones: RepositorioCotizaciones,
         repositorio_procesos_comerciales: RepositorioProcesosComerciales,
@@ -778,6 +714,18 @@ class ArmarEstudioUnidadesUseCase:
 
         if prospecto.materialidad is None:
             raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, falta la materialidad del condominio')
+
+        if prospecto.comuna is None:
+            raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, falta la comuna del condominio')
+
+        if prospecto.direccion is None:
+            raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, falta la dirección del condominio')
+
+        if prospecto.condominio_vertical is None:
+            raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, falta la establecer si el condominio es vertical u horizontal')
+
+        if prospecto.tiene_locales_comerciales is None:
+            raise ConflictoEnAccionException('No se puede armar el estudio de unidades con datos incompletos, falta la establecer si el condominio tiene locales comerciales')
 
         unidades = self.repositorio_unidades.listar_por_oportunidad(id_proceso_comercial)
 
@@ -920,7 +868,7 @@ class ArmarEstudioUnidadesUseCase:
 
     def __armar_resultado(
         self,
-        prospecto,
+        prospecto: ProspectoCondominio,
         unidades_escenario: list[DesgloseReconstruccionUnidad],
         total_monto_escenario: float,
         total_sugerido: float,
@@ -945,6 +893,8 @@ class ArmarEstudioUnidadesUseCase:
             monto_asegurado_sugerido_total=total_sugerido,
         )
 
+        detalle_locales_comerciales = 'Más locales comerciales' if prospecto.tiene_locales_comerciales else 'Sin locales comerciales'
+
         resultado = EstudioUnidadesResult(
             id_prospecto=prospecto.id,
             nombre_condominio=prospecto.nombre_riesgo.upper() if prospecto.nombre_riesgo else '',
@@ -957,6 +907,8 @@ class ArmarEstudioUnidadesUseCase:
             metros_cuadrados=prospecto.metros_cuadrados,
             cantidad_unidades=prospecto.cantidad_departamentos,
             valorizacion=valorizacion,
+            tipo_unidades='departamentos' if prospecto.condominio_vertical else 'casas',
+            detalle_locales_comerciales=detalle_locales_comerciales
         )
         resultado.cantidad_subterraneos = prospecto.cantidad_subterraneos
 
@@ -1398,7 +1350,7 @@ class ArmarEstudioUnidadesUseCase:
                     cuota_barata = min(prima_1.cuota_unidad_pesos, prima_2.cuota_unidad_pesos)
                     dif_cuota = cuota_cara - cuota_barata
                     diferencia_mensual = f'${convertir_numero_a_formato_chileno(dif_cuota, decimales=0)}'
-                    diferencia_anual_txt = f'Unos ${convertir_numero_a_formato_chileno(dif_cuota * 0, decimales=0)} al año'
+                    diferencia_anual_txt = f'Unos ${convertir_numero_a_formato_chileno(dif_cuota * cantidad_cuotas, decimales=0)} al año'
 
             # Nota: diferencia_anual_txt se recalcula abajo con cantidad_cuotas; se deja marcador.
 
@@ -1455,7 +1407,7 @@ class ArmarEstudioUnidadesUseCase:
             titulo_tabla = f'{etiqueta} - COSTO POR TIPO DE UNIDAD' if etiqueta else 'COSTO POR TIPO DE UNIDAD'
             bloques.append({
                 'etiqueta_cobertura': etiqueta,
-                'titulo_tabla_cobertura': titulo_tabla,
+                'titulo_tabla_cobertura': titulo_tabla.upper(),
                 'tipo_cobertura': tipo_cobertura,
                 'company_1_nombre': company_1.nombre_company if company_1 else '',
                 'company_2_nombre': company_2.nombre_company if company_2 else '',
@@ -1495,7 +1447,7 @@ class ArmarEstudioUnidadesUseCase:
         # (se completa en _aplicar_bloque)
 
         return {
-            'mes_anio': mes_anio,
+            'mes_anio': mes_anio.upper(),
             'nombre_condominio': resultado.nombre_condominio,
             'direccion': resultado.direccion,
             'comuna': resultado.comuna,
@@ -1504,6 +1456,8 @@ class ArmarEstudioUnidadesUseCase:
             'torres': str(resultado.numero_torres),
             'materialidad': resultado.materialidad,
             'unidades': str(resultado.cantidad_unidades),
+            'tipo_unidades': resultado.tipo_unidades,
+            'detalle_locales_comerciales': resultado.detalle_locales_comerciales,
             'm2': convertir_numero_a_formato_chileno(resultado.metros_cuadrados),
             'descripcion_m2_unidad': 'Tu departamento más tu parte de los espacios comunes',
             'costo_m2_base': costo_m2_base,
