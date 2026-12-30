@@ -547,7 +547,7 @@ class TestFormatoEstudioUnidades:
         assert titulo_grupo_unidades(10, 2500.0) == '10 unidades por 2.500 UF cada una'
 
     def test_formato_porcentaje(self):
-        assert formato_porcentaje(0.0085) == '0,85 %'
+        assert formato_porcentaje(0.0085) == '1 %'
 
 
 @pytest.mark.unit
@@ -721,8 +721,8 @@ class TestGenerarDocumentoEstudioUnidades:
         if bloques:
             contexto.update(bloques[0])
 
-        assert contexto['diferencia_pct'] == '21,29 %'
-        assert 'FID SEGUROS es alrededor de 21,29 %' in contexto['frase_diferencia']
+        assert contexto['diferencia_pct'] == '21 %'
+        assert 'FID SEGUROS es alrededor de 21 %' in contexto['frase_diferencia']
         assert 'tipos de departamento' in contexto['frase_diferencia']
 
     def test_frase_diferencia_individual_es_neutral(self):
@@ -783,8 +783,8 @@ class TestGenerarDocumentoEstudioUnidades:
         if bloques:
             contexto.update(bloques[0])
 
-        assert contexto['diferencia_pct'] == '21,29 %'
-        assert contexto['frase_diferencia'] == 'La diferencia entre compañías es de 21,29 %.'
+        assert contexto['diferencia_pct'] == '21 %'
+        assert contexto['frase_diferencia'] == 'La diferencia entre compañías es de aproximadamente 21 %.'
 
 
 

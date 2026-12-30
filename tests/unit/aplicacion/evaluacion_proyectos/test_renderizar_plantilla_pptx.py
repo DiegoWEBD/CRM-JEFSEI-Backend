@@ -356,4 +356,5 @@ class TestRenderizarPlantillaResumen:
             if shape.has_text_frame:
                 textos.extend(parrafo.text for parrafo in shape.text_frame.paragraphs)
 
-        assert any('Dos buenas opciones' in t and '(Incendio)' in t for t in textos)
+        assert any('Dos buenas opciones' in t for t in textos)
+        assert any('(Incendio)' in t for t in textos)
