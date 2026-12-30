@@ -230,7 +230,7 @@ class TestGenerarDesgloseUnidadesExcel:
         detalle = escenario.detalles[0]
         assert detalle.cotizacion.id == 7
 
-        # Fila de referencia: totales registrados de la cotización (41.500 UF, sin redondear)
+        # Totales registrados de la cotización (41.500 UF, sin redondear)
         assert detalle.totales.monto_asegurado == 41500.0
         assert detalle.totales.prima_neta == pytest.approx(104.58)
         assert detalle.totales.prima_iva == pytest.approx(4.731)

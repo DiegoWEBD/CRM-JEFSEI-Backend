@@ -77,7 +77,7 @@ def titulo_grupo_unidades(cantidad_unidades: int, monto_asegurado: float) -> str
 def formato_porcentaje(valor: float) -> str:
     """Porcentaje en formato chileno (0,0085 -> '0,85 %')."""
 
-    return f'{convertir_numero_a_formato_chileno(valor * 100)} %'
+    return f'{round(valor * 100)} %'
 
 
 def ordenar_tipos_por_cantidad(grupos: list[GrupoUnidades]) -> list[GrupoUnidades]:
@@ -1158,17 +1158,17 @@ class ArmarEstudioUnidadesUseCase:
                 minimas[id_company] = self.repositorio_company_seguros.obtener_prima_neta_minima_unidades(id_company)
 
         return minimas
-    def generar_documento(
+    def generar_archivos_pptx(
         self,
         escenarios: list[EscenarioEstudioUnidades],
         valor_uf: float,
         cantidad_cuotas: int,
-    ) -> str:
+    ) -> list[Path]:
         """Renderiza la plantilla del estudio de unidades y guarda los .pptx.
 
         Genera un PPT por escenario. Dentro de cada PPT se incluye una tabla por
         cobertura (incendio / incendio+sismo) para no mezclar opciones.
-        Devuelve la ruta de un ZIP con los PPTs generados.
+        Devuelve las rutas de los PPTs generados.
         """
 
         if not escenarios:
@@ -1192,6 +1192,29 @@ class ArmarEstudioUnidadesUseCase:
                     indice=indice,
                 )
             )
+
+        return rutas_pptx
+
+    def generar_documento(
+        self,
+        escenarios: list[EscenarioEstudioUnidades],
+        valor_uf: float,
+        cantidad_cuotas: int,
+    ) -> str:
+        """Renderiza la plantilla del estudio de unidades y guarda los .pptx.
+
+        Genera un PPT por escenario. Dentro de cada PPT se incluye una tabla por
+        cobertura (incendio / incendio+sismo) para no mezclar opciones.
+        Devuelve la ruta de un ZIP con los PPTs generados.
+        """
+
+        rutas_pptx = self.generar_archivos_pptx(escenarios, valor_uf, cantidad_cuotas)
+
+        if not rutas_pptx:
+            raise ConflictoEnAccionException('No hay escenarios para generar el estudio de unidades')
+
+        carpeta_estudio = rutas_pptx[0].parent
+        nombre_base = f'estudio_unidades_id_{escenarios[0].resultado.id_prospecto}'
 
         # Siempre devolver un ZIP (consistente para 1 o N escenarios).
         ruta_zip = carpeta_estudio / f'{nombre_base}.zip'
@@ -1344,11 +1367,12 @@ class ArmarEstudioUnidadesUseCase:
             if company_1 and company_2:
                 mas_cara = max(company_1.prima_anual_uf, company_2.prima_anual_uf)
                 mas_barata = min(company_1.prima_anual_uf, company_2.prima_anual_uf)
+                
                 if mas_cara > 0:
                     diferencia_pct = formato_porcentaje((mas_cara - mas_barata) / mas_cara)
 
                 if resultado.tipo_seguro == 'individual':
-                    frase_diferencia = f'La diferencia entre compañías es de {diferencia_pct}.'
+                    frase_diferencia = f'La diferencia entre compañías es de aproximadamente {diferencia_pct}.'
                 else:
                     frase_diferencia = (
                         f'{company_1.nombre_company} es alrededor de {diferencia_pct} '

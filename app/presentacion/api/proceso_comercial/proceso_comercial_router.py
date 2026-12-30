@@ -2,6 +2,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from app.aplicacion.historial_estado.use_cases.obtener_historial_estados_proceso_comercial import ObtenerHistorialEstadosProcesoComercialUseCase
 from app.aplicacion.poliza.use_cases.registrar_poliza_a_proceso_comercial import RegistrarPolizaAProcesoComercialUseCase
@@ -24,6 +25,7 @@ from app.aplicacion.solicitud_cotizacion.use_cases.solicitar_cotizacion.solicita
 from app.dominio.unidades.unidad_alicuota import UnidadAlicuota
 from app.dominio.usuario.usuario import Usuario
 from app.infraestructura.historial_estado.adaptadores.historial_estado_json_adapter import HistorialEstadoJsonAdapter
+from app.infraestructura.lib.limpieza_archivos import eliminar_ruta
 from app.infraestructura.lib.parsear_fecha_sin_hora import parsear_fecha_sin_hora
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
 from app.presentacion.api.exceptions.bad_request_exception import BadRequestException
@@ -321,12 +323,14 @@ def descargar_desglose_reconstruccion_unidades(
     usuario: Usuario = Depends(permisos_requeridos('VER_SOLICITUDES_COTIZACION_PROPIAS', 'VER_SOLICITUDES_COTIZACION_GLOBAL')),
     use_case: GenerarExcelDesgloseReconstruccionUnidadesUseCase = Depends(get_generar_excel_desglose_reconstruccion_unidades_use_case)
 ):
-    ruta = use_case.ejecutar(id, usuario)
+    ruta, nombre_archivo = use_case.ejecutar(id, usuario)
+    carpeta = str(__import__('pathlib').Path(ruta).parent)
 
     return FileResponse(
         ruta,
         media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        filename=f'desglose_reconstruccion_oportunidad_{id}.xlsx'
+        filename=nombre_archivo,
+        background=BackgroundTask(eliminar_ruta, carpeta),
     )
 
 

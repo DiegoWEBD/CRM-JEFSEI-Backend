@@ -7,6 +7,7 @@ from app.dominio.proceso_comercial.repositorio_procesos_comerciales import Repos
 from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.calculadora_desglose_reconstruccion import CalculadoraDesgloseReconstruccion
 from app.dominio.unidades.repositorio_unidades_alicuotas import RepositorioUnidadesAlicuotas
 from app.dominio.usuario.usuario import Usuario
+from app.infraestructura.lib.nombre_archivo import sanear_nombre_archivo
 from app.infraestructura.solicitud_cotizacion.generador_excel_desglose_reconstruccion import GeneradorExcelDesgloseReconstruccion
 
 
@@ -31,7 +32,7 @@ class GenerarExcelDesgloseReconstruccionUnidadesUseCase:
         self.authorization_service = authorization_service
         self.generador_excel = generador_excel or GeneradorExcelDesgloseReconstruccion()
 
-    def ejecutar(self, id_proceso_comercial: int, usuario: Usuario) -> str:
+    def ejecutar(self, id_proceso_comercial: int, usuario: Usuario) -> tuple[str, str]:
         proceso = self.repositorio_procesos_comerciales.buscar(id_proceso_comercial)
 
         if not proceso or not proceso.id:
@@ -69,4 +70,11 @@ class GenerarExcelDesgloseReconstruccionUnidadesUseCase:
             'monto_asegurado_sugerido_total': CalculadoraDesgloseReconstruccion.total_monto_asegurado_sugerido(desglose),
         }
 
-        return self.generador_excel.generar(proceso.id, activas, encabezado)
+        ruta = self.generador_excel.generar(proceso.id, activas, encabezado)
+        nombre_cliente = (proceso.nombre_cliente or '').strip()
+        nombre_descarga = sanear_nombre_archivo(
+            f'Desglose Reconstrucción {nombre_cliente}'.strip(),
+            fallback=f'desglose_reconstruccion_oportunidad_{proceso.id}',
+        )
+
+        return ruta, f'{nombre_descarga}.xlsx'

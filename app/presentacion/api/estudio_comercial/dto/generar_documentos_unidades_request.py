@@ -1,18 +1,17 @@
-from typing import Literal
+﻿from typing import Literal
 
 from pydantic import BaseModel, Field
 
 
-class ArmarEstudioUnidadesRequest(BaseModel):
-    """Parámetros para armar el estudio PPT de unidades.
+class GenerarDocumentosUnidadesRequest(BaseModel):
+    """Parámetros para generar el paquete de documentos de unidades.
 
-    La configuración de montos genera un PPT por escenario (igual que el desglose
-    Excel): `usar_monto_sugerido` agrega el escenario sugerido, `usar_monto_personalizado`
-    el personalizado (monto efectivo por unidad) y cada valor de `montos_ejemplo`
-    (total en UF) agrega el suyo repartido por el prorrateo del monto sugerido.
+    Genera en una sola operación el estudio (PPT por escenario) y el desglose por
+    unidad (Excel), y los devuelve empaquetados en un ZIP con carpetas separadas.
     """
 
     id_proceso_comercial: int
+    id_solicitud: int
     ids_cotizacion: list[int]
     cantidad_cuotas: int
     valor_uf: float

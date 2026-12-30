@@ -12,7 +12,6 @@ from app.dominio.estudio_comercial.desglose_unidades.totales_prima import Totale
 from app.dominio.solicitud_cotizacion.solicitud_cotizacion_unidades.desglose_reconstruccion_unidad import DesgloseReconstruccionUnidad
 from app.infraestructura.lib.estilo_excel import (
     COLORES_GRUPO,
-    COLOR_REFERENCIA,
     COLOR_TOTAL,
     FORMATO_MONTO_CLP,
     FORMATO_MONTO_UF,
@@ -60,7 +59,6 @@ COLUMNAS_COTIZACION = (
 )
 
 ETIQUETA_TOTALES = 'TOTAL'
-ETIQUETA_REFERENCIA = 'TOTALES COTIZACIÓN (referencia)'
 ETIQUETA_SIN_MONTOS = 'No hay montos configurados para el desglose'
 
 FILA_TITULO = 1
@@ -318,7 +316,6 @@ class GeneradorExcelDesgloseUnidades:
 
         fila_totales = fila + len(unidades)
         self.__escribir_fila_totales(hoja, fila_totales, detalles_ordenados)
-        self.__escribir_fila_referencia(hoja, fila_totales + 1, detalles_ordenados)
 
         hoja.freeze_panes = hoja.cell(row=FILA_ENCABEZADOS + 1, column=1)
         anchos = [14, 16, 14] + [12, 12, 12, 11, 12, 13, 14] * len(detalles_ordenados)
@@ -419,46 +416,6 @@ class GeneradorExcelDesgloseUnidades:
             escribir_celda(
                 hoja, fila, columna + 6, sum(u.valor_cuota_pesos or 0 for u in detalle.desglose),
                 FORMATO_MONTO_CLP, negrita=True, color_relleno=COLOR_TOTAL,
-            )
-            columna += len(COLUMNAS_COTIZACION)
-
-    def __escribir_fila_referencia(self, hoja, fila: int, datos: list[DetalleDesglose]) -> None:
-        for columna in range(1, len(COLUMNAS_COMPARTIDAS) + 1):
-            escribir_celda(
-                hoja, fila, columna,
-                ETIQUETA_REFERENCIA if columna == 1 else None,
-                negrita=True, color_relleno=COLOR_REFERENCIA,
-            )
-
-        columna = len(COLUMNAS_COMPARTIDAS) + 1
-        for detalle in datos:
-            escribir_celda(
-                hoja, fila, columna, detalle.totales.prima_afecta,
-                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
-            )
-            escribir_celda(
-                hoja, fila, columna + 1, detalle.totales.prima_excenta,
-                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
-            )
-            escribir_celda(
-                hoja, fila, columna + 2, detalle.totales.prima_neta,
-                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
-            )
-            escribir_celda(
-                hoja, fila, columna + 3, detalle.totales.prima_iva,
-                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
-            )
-            escribir_celda(
-                hoja, fila, columna + 4, detalle.totales.prima_bruta,
-                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
-            )
-            escribir_celda(
-                hoja, fila, columna + 5, detalle.cuota_referencia_uf,
-                FORMATO_MONTO_UF, negrita=True, color_relleno=COLOR_REFERENCIA,
-            )
-            escribir_celda(
-                hoja, fila, columna + 6, detalle.cuota_referencia_pesos,
-                FORMATO_MONTO_CLP, negrita=True, color_relleno=COLOR_REFERENCIA,
             )
             columna += len(COLUMNAS_COTIZACION)
 

@@ -104,13 +104,16 @@ class TestArmarEstudioComercialEndpoint:
     def test_armar_estudio_exitoso_retorna_201(
         self, client_con_permiso, use_case_mock, headers_auth_validos, tmp_path
     ):
-        archivo = tmp_path / 'estudio_comercial_condominio_id_5.docx'
+        carpeta = tmp_path / 'estudio_comercial_condominio_id_5'
+        carpeta.mkdir()
+        archivo = carpeta / 'estudio_comercial_condominio_id_5.docx'
         archivo.write_bytes(b'%PDF-1.4\ncontenido de prueba\n')
-        use_case_mock.ejecutar.return_value = str(archivo)
+        use_case_mock.ejecutar.return_value = (str(archivo), 'Estudio Espacios Comunes Comunidad Doña Javiera.docx')
 
         response = client_con_permiso.post(URL, json=BODY_ESTUDIO, headers=headers_auth_validos)
 
         assert response.status_code == 201
         body = response.json()
         assert 'archivo_base64' in body
-        assert body['nombre_archivo'] == 'estudio_comercial_10.docx'
+        assert body['nombre_archivo'] == 'Estudio Espacios Comunes Comunidad Doña Javiera.docx'
+        assert not carpeta.exists()
