@@ -9,6 +9,12 @@ from app.aplicacion.company_seguros.use_cases.crear_company import CrearCompanyU
 from app.aplicacion.company_seguros.use_cases.eliminar_company import EliminarCompanyUseCase
 from app.aplicacion.company_seguros.use_cases.obtener_companies_paginadas import ObtenerCompaniesSegurosPaginadasUseCase
 from app.aplicacion.company_seguros.use_cases.obtener_prima_neta_minima_unidades import ObtenerPrimaNetaMinimaUnidadesUseCase
+from app.aplicacion.concepto_cobertura.use_cases.actualizar_conceptos_cobertura_producto_company import (
+    ActualizarConceptosCoberturaProductoCompanyUseCase,
+)
+from app.aplicacion.concepto_cobertura.use_cases.obtener_conceptos_cobertura_producto_company import (
+    ObtenerConceptosCoberturaProductoCompanyUseCase,
+)
 from app.infraestructura.company_seguros.adaptadores.company_seguros_json_adapter import CompanySegurosJsonAdapter
 from app.presentacion.api.auth.dependencias.permisos_requeridos import permisos_requeridos
 from app.presentacion.api.company_seguros.deps import (
@@ -26,6 +32,13 @@ from app.presentacion.api.company_seguros.dto.company_request import (
     CrearCompanyRequest,
 )
 from app.presentacion.api.company_seguros.dto.prima_neta_minima_unidades_request import PrimaNetaMinimaUnidadesRequest
+from app.presentacion.api.concepto_cobertura.deps import (
+    get_actualizar_conceptos_cobertura_producto_company_use_case,
+    get_obtener_conceptos_cobertura_producto_company_use_case,
+)
+from app.presentacion.api.concepto_cobertura.dto.concepto_cobertura_request import (
+    ActualizarConceptosCoberturaProductoCompanyRequest,
+)
 from app.presentacion.api.dto.deps import get_paginacion_params
 from app.presentacion.api.dto.paginacion_params import PaginacionParams
 
@@ -141,4 +154,41 @@ def actualizar_prima_neta_minima_unidades(
 
     return {
         'message': 'Prima neta minima actualizada correctamente'
+    }
+
+@router.get('/{id}/productos/{id_producto}/conceptos-cobertura', status_code=status.HTTP_200_OK)
+def obtener_conceptos_cobertura_producto_company(
+    id: int,
+    id_producto: int,
+    _ = Depends(permisos_requeridos('VER_COMPANIES')),
+    use_case: ObtenerConceptosCoberturaProductoCompanyUseCase = Depends(get_obtener_conceptos_cobertura_producto_company_use_case),
+):
+    valores = use_case.ejecutar(id_company=id, id_producto=id_producto)
+    return {
+        'data': [
+            {
+                'id_concepto': v.id_concepto,
+                'valor': v.valor,
+                'deducible': v.deducible,
+            }
+            for v in valores
+        ]
+    }
+
+
+@router.put('/{id}/productos/{id_producto}/conceptos-cobertura', status_code=status.HTTP_200_OK)
+def actualizar_conceptos_cobertura_producto_company(
+    id: int,
+    id_producto: int,
+    request: ActualizarConceptosCoberturaProductoCompanyRequest,
+    _ = Depends(permisos_requeridos('ADMINISTRAR_COMPANIES')),
+    use_case: ActualizarConceptosCoberturaProductoCompanyUseCase = Depends(get_actualizar_conceptos_cobertura_producto_company_use_case),
+):
+    use_case.ejecutar(
+        id_company=id,
+        id_producto=id_producto,
+        valores=[v.model_dump() for v in request.valores],
+    )
+    return {
+        'message': 'Conceptos de cobertura actualizados correctamente'
     }

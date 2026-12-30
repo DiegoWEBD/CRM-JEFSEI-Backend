@@ -55,6 +55,7 @@ def _proceso(id=42, id_prospecto=5):
     proceso = MagicMock()
     proceso.id = id
     proceso.id_prospecto = id_prospecto
+    proceso.nombre_cliente = 'Condominio Test'
     return proceso
 
 
@@ -223,9 +224,10 @@ class TestGenerarExcelDesgloseReconstruccionUnidades:
     def test_genera_el_excel(self):
         uc, generador_excel = _use_case_excel()
 
-        ruta = uc.ejecutar(42, MagicMock(rut='1'))
+        ruta, nombre_archivo = uc.ejecutar(42, MagicMock(rut='1'))
 
         assert ruta == 'documentos/estudios/desglose/desglose.xlsx'
+        assert nombre_archivo == 'Desglose Reconstrucción Condominio Test.xlsx'
         id_proceso, desglose, encabezado = generador_excel.generar.call_args.args
         assert id_proceso == 42
         assert [u.identificador_unidad for u in desglose] == ['Depto 1', 'Depto 2']

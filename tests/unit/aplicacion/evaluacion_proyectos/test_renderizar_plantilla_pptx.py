@@ -222,3 +222,139 @@ class TestRenderizarPlantillaConTablas:
         assert _texto(tabla, 0, 6) == 'C anual'
         assert _texto(tabla, 1, 3) == '10'
         assert _texto(tabla, 1, 7) == '30'
+
+from app.aplicacion.evaluacion_proyectos.use_cases.armar_estudio_unidades import completar_tabla_conceptos
+
+
+@pytest.mark.unit
+class TestCompletarTablaConceptos:
+
+    def _tabla(self, columnas=3):
+        presentacion = Presentation()
+        diapositiva = presentacion.slides.add_slide(presentacion.slide_layouts[6])
+        forma = diapositiva.shapes.add_table(2, columnas, Emu(0), Emu(0), Emu(9144000), Emu(9144000))
+        return forma.table
+
+    def test_rellena_conceptos_y_columnas_por_compania(self):
+        tabla = self._tabla(3)
+        _escribir(tabla, 0, 0, 'Cobertura')
+        _escribir(tabla, 0, 1, '{{ company_1_nombre }}')
+        _escribir(tabla, 0, 2, '{{ company_2_nombre }}')
+        plantilla = ['{{ concepto_nombre }}', '{{ company_1_valor }}', '{{ company_2_valor }}']
+        for c, t in enumerate(plantilla):
+            _escribir(tabla, 1, c, t)
+
+        filas = [
+            {'concepto_nombre': 'Incendio', 'company_1_valor': 'Monto completo', 'company_2_valor': 'Monto completo'},
+            {'concepto_nombre': 'Sismo', 'company_1_valor': 'Monto completo', 'company_2_valor': 'Monto completo'},
+        ]
+        companies = [{'nombre': 'BCI SEGUROS'}, {'nombre': 'SURA'}]
+
+        completar_tabla_conceptos(tabla, plantilla, filas, companies)
+
+        assert len(tabla.rows) == 3
+        assert _texto(tabla, 0, 1) == 'BCI SEGUROS'
+        assert _texto(tabla, 0, 2) == 'SURA'
+        assert _texto(tabla, 1, 0) == 'Incendio'
+        assert _texto(tabla, 1, 1) == 'Monto completo'
+        assert _texto(tabla, 2, 0) == 'Sismo'
+
+    def test_ajusta_columnas_a_una_compania(self):
+        tabla = self._tabla(3)
+        plantilla = ['{{ concepto_nombre }}', '{{ company_1_deducible }}', '{{ company_2_deducible }}']
+        for c, t in enumerate(plantilla):
+            _escribir(tabla, 1, c, t)
+        filas = [{'concepto_nombre': 'Sismo', 'company_1_deducible': '1% min. UF 25'}]
+        companies = [{'nombre': 'BCI'}]
+        completar_tabla_conceptos(tabla, plantilla, filas, companies)
+        assert len(tabla.columns) == 2
+        assert _texto(tabla, 0, 1) == 'BCI'
+        assert _texto(tabla, 1, 1) == '1% min. UF 25'
+
+    def test_sin_filas_deja_solo_encabezado(self):
+        tabla = self._tabla(3)
+        plantilla = ['{{ concepto_nombre }}', '{{ company_1_valor }}', '{{ company_2_valor }}']
+        for c, t in enumerate(plantilla):
+            _escribir(tabla, 1, c, t)
+        completar_tabla_conceptos(tabla, plantilla, [], [{'nombre': 'BCI'}])
+        assert len(tabla.rows) == 1
+
+    def test_alterna_colores_de_filas(self):
+        tabla = self._tabla(2)
+        plantilla = ['{{ concepto_nombre }}', '{{ company_1_valor }}']
+        for c, t in enumerate(plantilla):
+            _escribir(tabla, 1, c, t)
+
+        filas = [
+            {'concepto_nombre': 'Incendio', 'company_1_valor': 'A'},
+            {'concepto_nombre': 'Sismo', 'company_1_valor': 'B'},
+            {'concepto_nombre': 'Robo', 'company_1_valor': 'C'},
+        ]
+        completar_tabla_conceptos(tabla, plantilla, filas, [{'nombre': 'BCI'}])
+
+        from pptx.dml.color import RGBColor
+
+        clara = RGBColor(0xF6, 0xF4, 0xEF)
+        beige = RGBColor(0xEC, 0xE8, 0xDE)
+
+        # 1ª, 3ª, 5ª... filas de datos = clara; 2ª, 4ª... = beige
+        assert tabla.cell(1, 0).fill.fore_color.rgb == clara
+        assert tabla.cell(1, 1).fill.fore_color.rgb == clara
+        assert tabla.cell(2, 0).fill.fore_color.rgb == beige
+        assert tabla.cell(2, 1).fill.fore_color.rgb == beige
+        assert tabla.cell(3, 0).fill.fore_color.rgb == clara
+        assert tabla.cell(3, 1).fill.fore_color.rgb == clara
+
+@pytest.mark.unit
+class TestRenderizarPlantillaConceptos:
+
+    def test_rellena_tablas_de_coberturas_y_deducibles(self, tmp_path):
+        salida = tmp_path / 'salida.pptx'
+        contexto = {
+            'tipos': [
+                {'cantidad_unidades': '5', 'm2_unidad': '50', 'costo_reconstruccion': '900', 'monto_asegurado': '1000',
+                 'company_1_prima_anual': '1', 'company_1_cuota': '10', 'company_2_prima_anual': '2', 'company_2_cuota': '20'},
+            ],
+            'total': {'cantidad_unidades': '5', 'company_1_prima_anual': '10', 'company_1_cuota': '100', 'company_2_prima_anual': '20', 'company_2_cuota': '200'},
+            'companies_table': [{'nombre': 'BCI SEGUROS'}, {'nombre': 'SURA'}],
+            'conceptos_table': [
+                {'concepto_nombre': 'Incendio', 'company_1_valor': 'Monto asegurado completo', 'company_2_valor': 'Monto asegurado completo'},
+                {'concepto_nombre': 'Sismo', 'company_1_valor': 'Monto asegurado completo', 'company_2_valor': 'Monto asegurado completo'},
+            ],
+            'deducibles_table': [
+                {'concepto_nombre': 'Sismo', 'company_1_deducible': '1% del monto, min. UF 25', 'company_2_deducible': '1% del monto, min. UF 25'},
+            ],
+        }
+        renderizar_plantilla_pptx(PLANTILLA, salida, contexto)
+        p = Presentation(salida)
+        tablas = [s.table for sl in p.slides for s in sl.shapes if s.has_table]
+        # tabla 0: tipos (slide 4), tabla 1: resumen costos (slide 6), tabla 2: coberturas (slide 7), tabla 3: deducibles (slide 8)
+        coberturas = tablas[2]
+        assert coberturas.cell(0, 1).text == 'BCI SEGUROS'
+        assert coberturas.cell(0, 2).text == 'SURA'
+        assert coberturas.cell(1, 0).text == 'Incendio'
+        assert coberturas.cell(2, 0).text == 'Sismo'
+        assert len(coberturas.rows) == 3
+
+        deducibles = tablas[3]
+        assert deducibles.cell(0, 0).text == 'Evento'
+        assert deducibles.cell(1, 0).text == 'Sismo'
+        assert deducibles.cell(1, 1).text == '1% del monto, min. UF 25'
+        assert len(deducibles.rows) == 2
+
+
+@pytest.mark.unit
+class TestRenderizarPlantillaResumen:
+
+    def test_renderiza_tipo_cobertura_en_titulo(self, tmp_path):
+        salida = tmp_path / 'salida.pptx'
+        renderizar_plantilla_pptx(PLANTILLA, salida, {'tipo_cobertura_txt': 'Incendio'})
+
+        p = Presentation(salida)
+        textos = []
+        for shape in p.slides[8].shapes:
+            if shape.has_text_frame:
+                textos.extend(parrafo.text for parrafo in shape.text_frame.paragraphs)
+
+        assert any('Dos buenas opciones' in t for t in textos)
+        assert any('(Incendio)' in t for t in textos)

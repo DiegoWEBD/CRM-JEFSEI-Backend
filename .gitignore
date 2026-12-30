@@ -8,6 +8,7 @@ __pycache__/
 
 # Respaldos
 respaldo.sql
+requirements.backup.txt
 
 # Documentos
 documentos/

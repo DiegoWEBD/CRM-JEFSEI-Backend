@@ -21,7 +21,7 @@ from tests.factories.usuario_factory import crear_usuario_mock
 def repositorio_archivos_mock():
     mock = MagicMock(spec=RepositorioArchivos)
     mock.obtener_por_id.return_value = crear_archivo_mock()
-    mock.listar_por_prospecto.return_value = [crear_archivo_mock()]
+    mock.listar_por_prospecto.return_value = ([crear_archivo_mock()], 1)
     mock.existe_nombre_original.return_value = False
     mock.insertar.return_value = crear_archivo_mock()
     return mock
@@ -201,7 +201,7 @@ class TestObtenerArchivosProspectoUseCase:
         use_case = ObtenerArchivosProspectoUseCase(repositorio_archivos_mock, repositorio_prospectos_mock, authorization_service_mock)
 
         with pytest.raises(UsuarioNoAutorizadoException):
-            use_case.ejecutar(usuario=usuario, id_prospecto=7)
+            use_case.ejecutar(usuario=usuario, id_prospecto=7, texto_busqueda=None, pagina=1, tamano_pagina=15)
 
         repositorio_archivos_mock.listar_por_prospecto.assert_not_called()
 
@@ -212,14 +212,28 @@ class TestObtenerArchivosProspectoUseCase:
         use_case = ObtenerArchivosProspectoUseCase(repositorio_archivos_mock, repositorio_prospectos_mock, authorization_service_mock)
 
         with pytest.raises(RecursoNoEncontradoException):
-            use_case.ejecutar(usuario=usuario, id_prospecto=7)
+            use_case.ejecutar(usuario=usuario, id_prospecto=7, texto_busqueda=None, pagina=1, tamano_pagina=15)
 
     def test_con_permiso_lista(
         self, repositorio_archivos_mock, repositorio_prospectos_mock, authorization_service_mock, usuario,
     ):
         authorization_service_mock.usuario_puede_ver_archivos_prospecto.return_value = True
+        repositorio_archivos_mock.listar_por_prospecto.return_value = ([crear_archivo_mock()], 1)
         use_case = ObtenerArchivosProspectoUseCase(repositorio_archivos_mock, repositorio_prospectos_mock, authorization_service_mock)
 
-        resultado = use_case.ejecutar(usuario=usuario, id_prospecto=7)
+        archivos, total = use_case.ejecutar(
+            usuario=usuario,
+            id_prospecto=7,
+            texto_busqueda='  poliza  ',
+            pagina=2,
+            tamano_pagina=10,
+        )
 
-        assert len(resultado) == 1
+        assert len(archivos) == 1
+        assert total == 1
+        repositorio_archivos_mock.listar_por_prospecto.assert_called_once_with(
+            id_prospecto=7,
+            texto_busqueda='poliza',
+            pagina=2,
+            tamano_pagina=10,
+        )

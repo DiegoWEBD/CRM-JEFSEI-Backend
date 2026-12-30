@@ -45,7 +45,7 @@ def use_case_subir_mock():
 @pytest.fixture
 def use_case_listar_mock():
     mock = MagicMock(spec=ObtenerArchivosProspectoUseCase)
-    mock.ejecutar.return_value = [crear_archivo_mock()]
+    mock.ejecutar.return_value = ([crear_archivo_mock()], 1)
     return mock
 
 
@@ -147,9 +147,38 @@ class TestArchivoLectura:
         )
 
         assert response.status_code == 200
+        body = response.json()
+        assert "data" in body
+        assert "archivos" not in body
+        assert body["total"] == 1
+        assert body["pagina"] == 1
+        assert body["tamano_pagina"] == 15
+        assert body["total_paginas"] == 1
+        assert len(body["data"]) == 1
+
         kwargs = use_case_listar_mock.ejecutar.call_args.kwargs
         assert kwargs["usuario"].rut == "11111111-1"
         assert kwargs["id_prospecto"] == 7
+        assert kwargs["texto_busqueda"] is None
+        assert kwargs["pagina"] == 1
+        assert kwargs["tamano_pagina"] == 15
+
+    def test_listar_con_paginacion_y_busqueda(self, client, headers_auth_validos, use_case_listar_mock):
+        response = client.get(
+            "/prospectos/7/archivos/",
+            params={"pagina": 2, "tamano_pagina": 10, "texto_busqueda": "poliza"},
+            headers=headers_auth_validos,
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["pagina"] == 2
+        assert body["tamano_pagina"] == 10
+
+        kwargs = use_case_listar_mock.ejecutar.call_args.kwargs
+        assert kwargs["texto_busqueda"] == "poliza"
+        assert kwargs["pagina"] == 2
+        assert kwargs["tamano_pagina"] == 10
 
     def test_listar_sin_permiso_retorna_403(self, client, headers_auth_validos, use_case_listar_mock, usuario_holder):
         usuario_holder["usuario"] = crear_usuario_mock()

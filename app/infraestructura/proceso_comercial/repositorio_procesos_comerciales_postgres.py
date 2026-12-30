@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import math
 
 from psycopg import sql
 
@@ -388,7 +389,7 @@ class RepositorioProcesosComercialesPostgres(RepositorioProcesosComerciales):
                 row_count = cur.fetchone()
 
                 total = row_count["total"] if row_count else 0
-                total_paginas = (total + tamano_pagina - 1) // tamano_pagina if total else 0
+                total_paginas = math.ceil(total / tamano_pagina) if total > 0 else 1
 
                 offset = (pagina - 1) * tamano_pagina
 

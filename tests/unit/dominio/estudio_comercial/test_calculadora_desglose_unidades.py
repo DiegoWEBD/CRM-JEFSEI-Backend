@@ -198,9 +198,10 @@ def _desglose_reconstruccion_200_400() -> list[DesgloseReconstruccionUnidad]:
 @pytest.mark.unit
 class TestCalcularDesgloseUnidades:
 
-    def test_calcula_las_primas_una_unica_vez_sobre_el_total_sugerido(self):
-        # El cálculo único sobre 600 UF da: afecta 0,36 | excenta 1,152 | neta 1,512
-        # IVA 0,0684 | bruta 1,5804 y se reparte por el prorrateo de pago (sin redondear)
+    def test_calcula_las_primas_por_unidad_usando_la_tasa_de_la_cotizacion(self):
+        # Cada unidad se calcula con su monto asegurado y la tasa de la cotización.
+        # Depto 1 (200 UF): afecta 0,12 | excenta 0,384 | neta 0,504 | IVA 0,0228 | bruta 0,5268
+        # Depto 2 (400 UF): afecta 0,24  | excenta 0,768 | neta 1,008 | IVA 0,0456 | bruta 1,0536
         cotizacion = _cotizacion()
 
         desglose = _calcular_desglose_unidades(
@@ -246,9 +247,11 @@ class TestCalcularDesgloseUnidades:
         assert desglose[0].prima_afecta == pytest.approx(0.12)
         assert desglose[1].prima_afecta == pytest.approx(0.24)
 
-    def test_incluye_tasa_politica_y_asistencias_en_el_calculo_unico(self):
-        # prima afecta total = 600/1000 x (0,5 + 0,1) + 5 = 5,36
-        # prima excenta total = 600 x 1,92 / 1000 + 3 = 4,15
+    def test_incluye_tasa_politica_y_asistencias_prorrateadas_por_unidad(self):
+        # Las tasas se aplican al monto de cada unidad y las asistencias se prorratean
+        # por prorrateo_pago (1/3 y 2/3), conservando el total.
+        # Depto 1 (200 UF, 1/3): afecta = 200/1000*(0,5+0,1) + 5*(1/3) = 1,7866...
+        #                        exenta = 200*1,92/1000 + 3*(1/3) = 1,384
         cotizacion = _cotizacion(
             tasa_afecta=0.5,
             tasa_excenta=1.92,
@@ -298,7 +301,7 @@ class TestCalcularDesgloseUnidades:
             cotizacion, _opcion_de(cotizacion), _desglose_reconstruccion_200_400()
         )
 
-        # sin redondear por unidad, las sumas reproducen exactamente los totales del cálculo único sobre 600 UF
+        # sin redondear por unidad, las sumas coinciden con el total esperado (600 UF)
         assert sum(u.prima_afecta for u in desglose) == pytest.approx(0.36)
         assert sum(u.prima_excenta for u in desglose) == pytest.approx(1.152)
         assert sum(u.prima_neta for u in desglose) == pytest.approx(1.512)

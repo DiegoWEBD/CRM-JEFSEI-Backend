@@ -53,9 +53,10 @@ def _unidades_con_descartada():
     ])
 
 
-def _ruta_xlsx(tmp_path) -> str:
+def _ruta_xlsx(tmp_path) -> tuple[str, str]:
     generador = GeneradorExcelDesgloseReconstruccion(carpeta_base=str(tmp_path))
-    return generador.generar(42, _unidades_con_descartada())
+    ruta = generador.generar(42, _unidades_con_descartada())
+    return ruta, 'Desglose Reconstrucción Condominio Test.xlsx'
 
 
 @pytest.fixture
@@ -142,7 +143,10 @@ class TestDesgloseReconstruccionUnidadesEndpoint:
 
         assert response.status_code == 200
         assert response.headers['content-type'] == CONTENT_TYPE_XLSX
-        assert 'desglose_reconstruccion_oportunidad_42.xlsx' in response.headers['content-disposition']
+        content_disposition = response.headers['content-disposition']
+        assert 'Desglose' in content_disposition
+        assert 'Condominio' in content_disposition
+        assert '.xlsx' in content_disposition
         assert response.content[:2] == b'PK'  # el .xlsx es un ZIP
 
     def test_el_excel_solo_lista_las_unidades_no_descartadas_y_sin_columna_estado(self, client_desglose, headers_auth_validos):

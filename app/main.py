@@ -25,6 +25,7 @@ from app.presentacion.api.cobranza import cobranza_router
 from app.presentacion.api.auth.dependencias.get_current_user import get_current_user
 from app.presentacion.api.comuna import comuna_router
 from app.presentacion.api.company_seguros import company_seguros_router
+from app.presentacion.api.concepto_cobertura import concepto_cobertura_router
 from app.presentacion.api.comunicado_gerencia import comunicado_gerencia_router
 from app.presentacion.api.configuracion_condominio import configuracion_condominio_router
 from app.presentacion.api.configuracion_seguridad import configuracion_seguridad_router
@@ -250,6 +251,13 @@ def _crear_app(config: Settings) -> FastAPI:
 
     app.include_router(
         router=company_seguros_router.router,
+        dependencies=[
+            Depends(get_current_user)
+        ]
+    )
+
+    app.include_router(
+        router=concepto_cobertura_router.router,
         dependencies=[
             Depends(get_current_user)
         ]

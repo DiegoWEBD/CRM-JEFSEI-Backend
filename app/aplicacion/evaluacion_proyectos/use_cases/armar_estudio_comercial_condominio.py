@@ -21,6 +21,7 @@ from app.dominio.cotizacion.servicio_calculo_valor_cuota import ServicioCalculoV
 from app.dominio.prospecto.repositorio_prospectos import RepositorioProspectos
 from app.dominio.prospecto.prospecto_condominio.servicio_calculo_reconstruccion import ServicioCalculoReconstruccion
 from app.infraestructura.lib.convertir_numero_a_formato_chileno import convertir_numero_a_formato_chileno
+from app.infraestructura.lib.nombre_archivo import sanear_nombre_archivo
 from app.presentacion.api.estudio_comercial.dto.seccion_estudio_comercial_request import SeccionEstudioComercialRequest
 
 
@@ -154,7 +155,14 @@ class ArmarEstudioComercialCondominioUseCase:
             es_unidades=es_unidades
         )
 
-        return str(ruta_docx)
+        nombre_condominio = (prospecto.nombre_riesgo or '').strip()
+        tipo = 'Unidades' if es_unidades else 'Espacios Comunes'
+        nombre_descarga = sanear_nombre_archivo(
+            f'Estudio {tipo} {nombre_condominio}'.strip(),
+            fallback=f'estudio_comercial_{id_proceso_comercial}',
+        )
+
+        return str(ruta_docx), f'{nombre_descarga}.docx'
 
     def __buscar_cotizaciones(
         self, ids_cotizacion: list[int], id_proceso_comercial: int

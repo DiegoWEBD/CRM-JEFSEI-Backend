@@ -4,6 +4,7 @@ from app.aplicacion.evaluacion_proyectos.use_cases.armar_estudio_unidades import
 from app.aplicacion.evaluacion_proyectos.use_cases.generar_desglose_unidades import GenerarDesgloseUnidadesUseCase
 from app.aplicacion.proceso_comercial.use_cases.calcular_desglose_reconstruccion_unidades import CalcularDesgloseReconstruccionUnidadesUseCase
 from app.infraestructura.company_seguros.repositorio_company_seguros_postgres import RepositorioCompanySegurosPostgres
+from app.infraestructura.concepto_cobertura.repositorio_concepto_cobertura_postgres import RepositorioConceptoCoberturaPostgres
 from app.infraestructura.cotizacion.repositorio_cotizaciones_postgres import RepositorioCotizacionesPostgres
 from app.infraestructura.estudio_comercial_condominio.generador_excel_desglose_unidades import GeneradorExcelDesgloseUnidades
 from app.infraestructura.estudio_comercial_condominio.repositorio_estudios_comerciales_postgres import RepositorioEstudiosComercialesPostgres
@@ -41,6 +42,7 @@ def get_armar_estudio_unidades_use_case():
         calcular_desglose_reconstruccion=CalcularDesgloseReconstruccionUnidadesUseCase(
             repositorio_prospectos=RepositorioProspectosPostgres(),
         ),
+        repositorio_conceptos=RepositorioConceptoCoberturaPostgres(),
     )
 
 
