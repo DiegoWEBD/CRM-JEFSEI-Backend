@@ -58,6 +58,10 @@ COLUMNAS_COTIZACION = (
     'Valor cuota (CLP)',
 )
 
+# Offsets (0-based dentro de COLUMNAS_COTIZACION) que se ocultan por defecto.
+# Se mantienen los valores para que el usuario pueda mostrarlos desde Excel.
+OFFSETS_COTIZACION_OCULTOS = (0, 1, 2, 3)  # Prima afecta, excenta, neta, IVA
+
 ETIQUETA_TOTALES = 'TOTAL'
 ETIQUETA_SIN_MONTOS = 'No hay montos configurados para el desglose'
 
@@ -320,6 +324,12 @@ class GeneradorExcelDesgloseUnidades:
         hoja.freeze_panes = hoja.cell(row=FILA_ENCABEZADOS + 1, column=1)
         anchos = [14, 16, 14] + [12, 12, 12, 11, 12, 13, 14] * len(detalles_ordenados)
         self.__ajustar_anchos(hoja, anchos)
+
+        cantidad_compartidas = len(COLUMNAS_COMPARTIDAS)
+        for indice in range(len(detalles_ordenados)):
+            base = cantidad_compartidas + 1 + indice * len(COLUMNAS_COTIZACION)
+            for offset in OFFSETS_COTIZACION_OCULTOS:
+                hoja.column_dimensions[get_column_letter(base + offset)].hidden = True
 
     def __escribir_fila_unidad(
         self,
