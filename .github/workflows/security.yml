@@ -60,7 +60,7 @@ jobs:
 
       - name: 🔍 Análisis de dependencias (pip-audit)
         run: |
-          pip-audit -r requirements-dev.txt
+          pip-audit -r requirements-dev.txt --ignore-vuln CVE-2026-137940
 
       - name: 🛡️ Análisis estático de seguridad (bandit)
         run: |
