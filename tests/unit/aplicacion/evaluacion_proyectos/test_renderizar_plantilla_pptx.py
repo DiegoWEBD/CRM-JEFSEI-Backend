@@ -279,6 +279,32 @@ class TestCompletarTablaConceptos:
         completar_tabla_conceptos(tabla, plantilla, [], [{'nombre': 'BCI'}])
         assert len(tabla.rows) == 1
 
+    def test_alterna_colores_de_filas(self):
+        tabla = self._tabla(2)
+        plantilla = ['{{ concepto_nombre }}', '{{ company_1_valor }}']
+        for c, t in enumerate(plantilla):
+            _escribir(tabla, 1, c, t)
+
+        filas = [
+            {'concepto_nombre': 'Incendio', 'company_1_valor': 'A'},
+            {'concepto_nombre': 'Sismo', 'company_1_valor': 'B'},
+            {'concepto_nombre': 'Robo', 'company_1_valor': 'C'},
+        ]
+        completar_tabla_conceptos(tabla, plantilla, filas, [{'nombre': 'BCI'}])
+
+        from pptx.dml.color import RGBColor
+
+        clara = RGBColor(0xF6, 0xF4, 0xEF)
+        beige = RGBColor(0xEC, 0xE8, 0xDE)
+
+        # 1ª, 3ª, 5ª... filas de datos = clara; 2ª, 4ª... = beige
+        assert tabla.cell(1, 0).fill.fore_color.rgb == clara
+        assert tabla.cell(1, 1).fill.fore_color.rgb == clara
+        assert tabla.cell(2, 0).fill.fore_color.rgb == beige
+        assert tabla.cell(2, 1).fill.fore_color.rgb == beige
+        assert tabla.cell(3, 0).fill.fore_color.rgb == clara
+        assert tabla.cell(3, 1).fill.fore_color.rgb == clara
+
 @pytest.mark.unit
 class TestRenderizarPlantillaConceptos:
 
@@ -315,3 +341,19 @@ class TestRenderizarPlantillaConceptos:
         assert deducibles.cell(1, 0).text == 'Sismo'
         assert deducibles.cell(1, 1).text == '1% del monto, min. UF 25'
         assert len(deducibles.rows) == 2
+
+
+@pytest.mark.unit
+class TestRenderizarPlantillaResumen:
+
+    def test_renderiza_tipo_cobertura_en_titulo(self, tmp_path):
+        salida = tmp_path / 'salida.pptx'
+        renderizar_plantilla_pptx(PLANTILLA, salida, {'tipo_cobertura_txt': 'Incendio'})
+
+        p = Presentation(salida)
+        textos = []
+        for shape in p.slides[8].shapes:
+            if shape.has_text_frame:
+                textos.extend(parrafo.text for parrafo in shape.text_frame.paragraphs)
+
+        assert any('Dos buenas opciones' in t and '(Incendio)' in t for t in textos)

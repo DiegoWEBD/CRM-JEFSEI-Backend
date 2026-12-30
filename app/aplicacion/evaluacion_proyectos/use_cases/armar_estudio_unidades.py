@@ -7,6 +7,7 @@ import zipfile
 import re
 
 from pptx import Presentation
+from pptx.dml.color import RGBColor
 from pptx.presentation import Presentation as PptxPresentation
 
 from app.aplicacion.authorization.authorization_service import AuthorizationService
@@ -61,6 +62,9 @@ MESES = (
 PATRON_MARCADOR_PPTX = re.compile(r'\{\{\s*([^}]*?)\s*\}\}')
 
 IVA_PCT = 0.19
+
+COLOR_FILA_CLARA = RGBColor(0xF6, 0xF4, 0xEF)
+COLOR_FILA_BEIGE = RGBColor(0xEC, 0xE8, 0xDE)
 
 
 def titulo_grupo_unidades(cantidad_unidades: int, monto_asegurado: float) -> str:
@@ -580,9 +584,20 @@ def completar_tabla_conceptos(
     for posicion in range(1, len(tabla.rows)):
         datos = filas[posicion - 1] if posicion - 1 < len(filas) else {}
         textos = _reconstruir_fila_concepto(plantilla_expandida, datos)
+        color_fila = COLOR_FILA_CLARA if (posicion - 1) % 2 == 0 else COLOR_FILA_BEIGE
+
         for columna, texto in enumerate(textos):
             if columna < len(tabla.columns):
-                _escribir_celda(_celdas_de_fila(tabla.rows[posicion])[columna], texto)
+                celda = _celdas_de_fila(tabla.rows[posicion])[columna]
+                _escribir_celda(celda, texto)
+                celda.fill.solid()
+                celda.fill.fore_color.rgb = color_fila
+
+        # Colorear también celdas sobrantes de la fila (si las hay).
+        for columna in range(len(textos), len(tabla.columns)):
+            celda = _celdas_de_fila(tabla.rows[posicion])[columna]
+            celda.fill.solid()
+            celda.fill.fore_color.rgb = color_fila
 
 
 
@@ -1267,16 +1282,26 @@ class ArmarEstudioUnidadesUseCase:
             rutas_temporales[0].replace(ruta_final)
             return ruta_final
 
-        # Combinar: base = primer bloque; insertar la slide de tabla (slide 5)
-        # de cada bloque adicional después de la tabla del bloque anterior.
+        # Combinar: base = primer bloque.
         base = Presentation(pptx=str(rutas_temporales[0]))
-        indice_insercion = 6  # después de la slide 5 (0-based) del primer bloque
 
+        # Fase 1: insertar la slide de tabla de costos (slide 5) de cada bloque extra.
+        indice_insercion = 6  # después de la slide 5 (0-based) del primer bloque
         for ruta_tmp in rutas_temporales[1:]:
             extra = Presentation(pptx=str(ruta_tmp))
             if len(extra.slides) > 5:
                 self.__copiar_slide_en_posicion(extra, 5, base, indice_insercion)
                 indice_insercion += 1
+
+        # Fase 2: insertar la slide "En resumen" (slide 8) de cada bloque extra,
+        # ya etiquetada, para que cada cobertura tenga su propio resumen.
+        indice_resumen_base = 8 + (len(rutas_temporales) - 1)
+        indice_insercion_resumen = indice_resumen_base + 1
+        for ruta_tmp in rutas_temporales[1:]:
+            extra = Presentation(pptx=str(ruta_tmp))
+            if len(extra.slides) > 8:
+                self.__copiar_slide_en_posicion(extra, 8, base, indice_insercion_resumen)
+                indice_insercion_resumen += 1
 
         base.save(str(ruta_final))
 
@@ -1454,6 +1479,7 @@ class ArmarEstudioUnidadesUseCase:
             titulo_tabla = f'{etiqueta} - COSTO POR TIPO DE UNIDAD' if etiqueta else 'COSTO POR TIPO DE UNIDAD'
             bloques.append({
                 'etiqueta_cobertura': etiqueta,
+                'tipo_cobertura_txt': etiqueta,
                 'titulo_tabla_cobertura': titulo_tabla.upper(),
                 'tipo_cobertura': tipo_cobertura,
                 'company_1_nombre': company_1.nombre_company if company_1 else '',
@@ -1516,6 +1542,7 @@ class ArmarEstudioUnidadesUseCase:
             'valor_uf': convertir_numero_a_formato_chileno(valor_uf),
             # valores por defecto (se sobreescriben por bloque de cobertura)
             'etiqueta_cobertura': '',
+            'tipo_cobertura_txt': 'General',
             'titulo_tabla_cobertura': 'COSTO POR TIPO DE UNIDAD',
             'company_1_nombre': '',
             'company_2_nombre': '',
